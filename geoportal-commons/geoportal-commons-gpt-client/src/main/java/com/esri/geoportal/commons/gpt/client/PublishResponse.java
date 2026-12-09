@@ -83,6 +83,20 @@ public class PublishResponse {
     private String message;
 
     /**
+     * Creates empty error.
+     */
+    public Error() {
+    }
+
+    /**
+     * Creates error from plain message (supports <code>"error": "text"</code> responses).
+     * @param message error message
+     */
+    public Error(String message) {
+      this.message = message;
+    }
+
+    /**
      * Gets error message.
      * @return error message
      */
