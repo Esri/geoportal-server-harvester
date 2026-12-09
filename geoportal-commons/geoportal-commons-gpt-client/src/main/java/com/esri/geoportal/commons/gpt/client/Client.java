@@ -764,21 +764,72 @@ public class Client implements Closeable {
             String responseContent = IOUtils.toString(contentStream, "UTF-8");
             LOG.trace(String.format("RESPONSE: %s, %s", responseContent, reasonMessage));
 
-            if (httpResponse.getStatusLine().getStatusCode() >= 400) {
-                T value = null;
-                try {
-                    value = mapper.readValue(responseContent, clazz);
-                } catch (Exception ex) {
-                    throw new HttpResponseException(httpResponse.getStatusLine().getStatusCode(), httpResponse.getStatusLine().getReasonPhrase());
+            int statusCode = httpResponse.getStatusLine().getStatusCode();
+            if (statusCode >= 400) {
+                String errorMessage = extractErrorMessage(responseContent, reasonMessage);
+                LOG.debug(String.format("HTTP %d from %s: %s", statusCode, req.getURI(), errorMessage));
+
+                // 401 must always be thrown so the caller can refresh the token and retry
+                if (statusCode != HttpStatus.SC_UNAUTHORIZED && clazz == PublishResponse.class) {
+                    PublishResponse value = null;
+                    try {
+                        value = mapper.readValue(responseContent, PublishResponse.class);
+                    } catch (Exception ex) {
+                        // unexpected response format; build response below
+                    }
+                    if (value == null) {
+                        value = new PublishResponse();
+                    }
+                    if (value.getError() == null || StringUtils.isBlank(value.getError().getMessage())) {
+                        value.setError(new PublishResponse.Error(String.format("HTTP %d: %s", statusCode, errorMessage)));
+                    }
+                    return clazz.cast(value);
                 }
-                if (value == null) {
-                    throw new HttpResponseException(httpResponse.getStatusLine().getStatusCode(), httpResponse.getStatusLine().getReasonPhrase());
-                }
-                return value;
+
+                throw new HttpResponseException(statusCode, String.format("%s: %s", reasonMessage, errorMessage));
             }
 
             return mapper.readValue(responseContent, clazz);
         }
+    }
+
+    /**
+     * Extracts meaningful error message from the error response body.
+     *
+     * @param responseContent response body
+     * @param defaultMessage default message
+     * @return error message
+     */
+    private String extractErrorMessage(String responseContent, String defaultMessage) {
+        if (StringUtils.isBlank(responseContent)) {
+            return defaultMessage;
+        }
+        try {
+            JsonNode root = mapper.readTree(responseContent);
+            if (root != null && root.isObject()) {
+                JsonNode error = root.get("error");
+                if (error != null) {
+                    if (error.isTextual()) {
+                        return error.asText();
+                    }
+                    if (error.isObject()) {
+                        JsonNode msg = error.has("message") ? error.get("message") : error.get("reason");
+                        if (msg != null && !msg.isNull()) {
+                            return msg.asText();
+                        }
+                        return error.toString();
+                    }
+                }
+                JsonNode msg = root.has("message") ? root.get("message") : root.get("error_description");
+                if (msg != null && !msg.isNull()) {
+                    return msg.asText();
+                }
+            }
+        } catch (Exception ex) {
+            // not JSON; fall through to raw content
+        }
+        String raw = responseContent.trim();
+        return raw.length() > 1000 ? raw.substring(0, 1000) + "..." : raw;
     }
 
     private String getAccessToken() throws URISyntaxException, IOException {
