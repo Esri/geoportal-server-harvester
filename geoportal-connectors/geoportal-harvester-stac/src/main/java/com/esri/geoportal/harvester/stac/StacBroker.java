@@ -60,6 +60,8 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.UnsupportedEncodingException;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -266,9 +268,15 @@ public class StacBroker implements InputBroker {
    * @return date object or <code>null</code> if unable to parse date
    */
   private Date parseIsoDate(String strDate) {
+    if (strDate == null) {
+      return null;
+    }
+
+    String normalized = fixNonIsoDateString(strDate);
+
     try {
-      return Date.from(ZonedDateTime.from(DateTimeFormatter.ISO_DATE_TIME.parse(strDate)).toInstant());
-    } catch (Exception ex) {
+      return Date.from(ZonedDateTime.parse(normalized, DateTimeFormatter.ISO_DATE_TIME).toInstant());
+    } catch (java.time.format.DateTimeParseException ex) {
       return null;
     }
   }
@@ -276,6 +284,35 @@ public class StacBroker implements InputBroker {
   private String formatIsoDate(Date date) {
     ZonedDateTime zonedDateTime = ZonedDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
     return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(zonedDateTime);
+  }
+  
+  private static String fixNonIsoDateString(String strDate) {
+    if (strDate == null) {
+      return null;
+    }
+
+    String normalized = strDate.trim();
+    if (normalized.length() >= 2 && normalized.startsWith("\"") && normalized.endsWith("\"")) {
+      normalized = normalized.substring(1, normalized.length() - 1).trim();
+    }
+    if (normalized.length() > 10 && normalized.charAt(10) == ' ') {
+      normalized = normalized.substring(0, 10) + 'T' + normalized.substring(11);
+    }
+    return normalized;
+  }
+
+  static String normalizeJsonDatetime(String json) throws JsonProcessingException {
+    JsonNode root = mapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(json);
+    JsonNode properties = root != null ? root.get("properties") : null;
+    JsonNode datetime = properties != null ? properties.get("datetime") : null;
+    if (properties instanceof ObjectNode && datetime != null && datetime.isTextual()) {
+      String normalized = fixNonIsoDateString(datetime.textValue());
+      if (!normalized.equals(datetime.textValue())) {
+        ((ObjectNode) properties).put("datetime", normalized);
+        return mapper.writeValueAsString(root);
+      }
+    }
+    return json;
   }
 
   private DataReference createReference(ResponseWrapper<Item> itemWrapper) throws DataInputException, URISyntaxException, UnsupportedEncodingException, JsonProcessingException {
@@ -299,7 +336,7 @@ public class StacBroker implements InputBroker {
     }
 
     if (definition.getEmitJson()) {
-      ref.addContext(MimeType.APPLICATION_JSON, itemWrapper.raw.getBytes("UTF-8"));
+      ref.addContext(MimeType.APPLICATION_JSON, normalizeJsonDatetime(itemWrapper.raw).getBytes("UTF-8"));
     }
     
     if (item.properties!=null) {
@@ -307,7 +344,12 @@ public class StacBroker implements InputBroker {
         String key = entry.getKey();
         // sanitize key
         key = key.replaceAll("[:.#,]+", "_").replaceAll("^_+","");
-        ref.getAttributesMap().put(key, entry.getValue());
+        // fix non-ISO dates
+        if (key.equals("datetime")) {
+            ref.getAttributesMap().put(key, fixNonIsoDateString(entry.getValue().asText()));
+        } else {
+            ref.getAttributesMap().put(key, entry.getValue());
+        }
       });
     }
 
