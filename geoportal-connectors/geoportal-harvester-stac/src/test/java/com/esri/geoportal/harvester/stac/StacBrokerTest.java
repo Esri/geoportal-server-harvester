@@ -46,6 +46,29 @@ public class StacBrokerTest {
     }
   }
 
+  @Test
+  public void normalizesDateLikePropertyValuesWithoutChangingOtherStrings() throws Exception {
+    String raw = "{\"properties\":{"
+        + "\"datetime\":\"2020-12-20 06:21:25Z\","
+        + "\"dtr:start_datetime\":\"2020-12-20 06:21:25.756000+00:00\","
+        + "\"dtr:end_datetime\":\"2020-12-21 08:30:45-05:00\","
+        + "\"other_date\":\"2020-12-22 12:00:00\","
+        + "\"valid\":\"2020-12-20T06:21:25Z\","
+        + "\"description\":\"2020-12-20 extra information\","
+        + "\"invalid\":\"2020-02-30 06:21:25Z\","
+        + "\"number\":42,\"missing\":null,"
+        + "\"nested\":{\"datetime\":\"2020-12-20 06:21:25Z\"}}}";
+    JsonNode actual = mapper.readTree(StacBroker.normalizeJsonDatetime(raw));
+    JsonNode expected = mapper.readTree(raw);
+    com.fasterxml.jackson.databind.node.ObjectNode properties =
+        (com.fasterxml.jackson.databind.node.ObjectNode) expected.get("properties");
+    properties.put("datetime", "2020-12-20T06:21:25Z");
+    properties.put("dtr:start_datetime", "2020-12-20T06:21:25.756000+00:00");
+    properties.put("dtr:end_datetime", "2020-12-21T08:30:45-05:00");
+    properties.put("other_date", "2020-12-22T12:00:00");
+    assertEquals(expected, actual);
+  }
+
   @Test(expected = JsonProcessingException.class)
   public void rejectsMalformedJson() throws Exception {
     StacBroker.normalizeJsonDatetime("{");

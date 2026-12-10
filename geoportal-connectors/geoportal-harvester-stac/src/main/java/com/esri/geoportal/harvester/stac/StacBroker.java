@@ -304,15 +304,31 @@ public class StacBroker implements InputBroker {
   static String normalizeJsonDatetime(String json) throws JsonProcessingException {
     JsonNode root = mapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(json);
     JsonNode properties = root != null ? root.get("properties") : null;
-    JsonNode datetime = properties != null ? properties.get("datetime") : null;
-    if (properties instanceof ObjectNode && datetime != null && datetime.isTextual()) {
-      String normalized = fixNonIsoDateString(datetime.textValue());
-      if (!normalized.equals(datetime.textValue())) {
-        ((ObjectNode) properties).put("datetime", normalized);
-        return mapper.writeValueAsString(root);
+    if (!(properties instanceof ObjectNode)) {
+      return json;
+    }
+
+    boolean changed = false;
+    java.util.Iterator<java.util.Map.Entry<String, JsonNode>> fields = properties.fields();
+    while (fields.hasNext()) {
+      java.util.Map.Entry<String, JsonNode> field = fields.next();
+      JsonNode value = field.getValue();
+      if (!value.isTextual()) {
+        continue;
+      }
+      String original = value.textValue();
+      String normalized = fixNonIsoDateString(original);
+      if (!normalized.equals(original)) {
+        try {
+          DateTimeFormatter.ISO_DATE_TIME.parse(normalized);
+          field.setValue(mapper.getNodeFactory().textNode(normalized));
+          changed = true;
+        } catch (java.time.format.DateTimeParseException ex) {
+          // Leave non-date strings unchanged.
+        }
       }
     }
-    return json;
+    return changed ? mapper.writeValueAsString(root) : json;
   }
 
   private DataReference createReference(ResponseWrapper<Item> itemWrapper) throws DataInputException, URISyntaxException, UnsupportedEncodingException, JsonProcessingException {
