@@ -213,7 +213,8 @@ import com.esri.geoportal.harvester.api.specs.OutputConnector;
         throw new DataOutputException(this, ref, "No response received");
       }
       if (response.getError() != null) {
-        throw new DataOutputException(this, ref, response.getError().getMessage()+"Source URI: "+ref.getSourceUri()) {
+        String errorMessage = StringUtils.defaultIfBlank(response.getError().getMessage(), "Unknown error");
+        throw new DataOutputException(this, ref, String.format("Error publishing data: %s | Source URI: %s", errorMessage, ref.getSourceUri())) {
           @Override
           public boolean isNegligible() {
             return true;
@@ -221,9 +222,9 @@ import com.esri.geoportal.harvester.api.specs.OutputConnector;
         };
       }
       existing.remove(response.getId());
-      return response.getStatus().equalsIgnoreCase("created") ? PublishingStatus.CREATED : PublishingStatus.UPDATED;
+      return "created".equalsIgnoreCase(response.getStatus()) ? PublishingStatus.CREATED : PublishingStatus.UPDATED;
     } catch (IOException | URISyntaxException ex) {
-      throw new DataOutputException(this, ref, String.format("Error publishing data: %s Exception: "+ex, ref), ex);
+      throw new DataOutputException(this, ref, String.format("Error publishing data: %s | Source URI: %s", ex.getMessage() != null ? ex.getMessage() : ex.toString(), ref.getSourceUri()), ex);
     }
   }
 

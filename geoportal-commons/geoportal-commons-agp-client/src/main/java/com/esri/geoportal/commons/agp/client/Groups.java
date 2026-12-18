@@ -1,5 +1,5 @@
 /*
- * Copyright 2021 Esri, Inc.
+ * Copyright 2021 Esri.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -13,21 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.esri.geoportal.geoportal.commons.stac.client;
-
-import com.fasterxml.jackson.databind.JsonNode;
-import java.util.Map;
+package com.esri.geoportal.commons.agp.client;
 
 /**
- * STAC catalog.
+ * Community user.
  */
-public class Catalog {
-  public String id;
-  public String title;
-  public String description;
-  public String [] keywords;
-  public JsonNode extent;
-  public Map<String, JsonNode> properties;
-  public Map<String, JsonNode> assets;
-  public Link [] links;
+public class Groups {
+  public Group [] groups;
+  
+  @Override
+  public String toString() {
+    return String.format("%s", this.groups.length);
+  }
 }
