@@ -25,6 +25,11 @@
     </div>
   </div>
   
+  <div class="h-task-editor-name-section h-ispublic-line">
+    <label class="h-task-editor-name-label" for="${id}_isPublic">${i18n.general.isPublic}</label>
+    <input id="${id}_isPublic" data-dojo-type="dijit/form/CheckBox" data-dojo-attach-point="isPublicCheck" />
+  </div>
+
   <div class="h-task-editor-footer">
     <button data-dojo-type="dijit/form/Button" data-dojo-attach-event="onClick:_onSubmit">${i18n.tasks.editor.submit}</button>
   </div>

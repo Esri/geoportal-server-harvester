@@ -29,14 +29,15 @@ define(["dojo/_base/declare",
         "dijit/form/CheckBox",
         "dijit/form/RadioButton",
         "dijit/form/Form",
-        "hrv/rest/Brokers"
+        "hrv/rest/Brokers",
+        "hrv/rest/Ownership"
       ],
   function(declare,
            _WidgetBase,_TemplatedMixin,_WidgetsInTemplateMixin,
            i18n,template,
            lang,array,query,domConstruct,domAttr,topic,
            CheckBox,RadioButton,Form,
-           BrokersREST){
+           BrokersREST,OwnershipREST){
   
     return declare([_WidgetBase, _TemplatedMixin, _WidgetsInTemplateMixin],{
       i18n: i18n,
@@ -51,6 +52,14 @@ define(["dojo/_base/declare",
       postCreate: function(){
         this.radios = [];
         this.checks = [];
+        // default: private; when ownership is not enforced everything is public (checkbox locked)
+        this.isPublicCheck.set("checked", false);
+        OwnershipREST.isEnforced().then(lang.hitch(this,function(enforced){
+          if (!enforced) {
+            this.isPublicCheck.set("checked", true);
+            this.isPublicCheck.set("disabled", true);
+          }
+        }));
         BrokersREST.input().then(
           lang.hitch(this,this.processInputs),
           lang.hitch(this,function(error){
@@ -139,7 +148,7 @@ define(["dojo/_base/declare",
             taskDefinition.destinations.push({action: checks.brokerDefinition});
           }
         }));
-        this.emit("submit",{taskDefinition: taskDefinition});
+        this.emit("submit",{taskDefinition: taskDefinition, isPublic: this.isPublicCheck.get("checked")});
       }
     });
 });

@@ -14,9 +14,16 @@
           <select name="label" data-dojo-type="dijit/form/ValidationTextBox" data-dojo-props="required: true"></select>
         </span>
       </div>
+
+      <div class="h-editor-line h-ispublic-line" data-dojo-attach-point="isPublicLineNode">
+        <span class="h-editor-argname"><label for="${id}_isPublic">${i18n.general.isPublic}</label></span>
+        <span class="h-editor-argctrl">
+          <input id="${id}_isPublic" data-dojo-type="dijit/form/CheckBox" data-dojo-attach-point="isPublicCheck" />
+        </span>
+      </div>
     </div>
   </div>
-  
+
   <div class="h-editor-footer">
     <button data-dojo-type="dijit/form/Button" data-dojo-attach-event="onClick:_onSubmit">${i18n.brokers.editor.submit}</button>
   </div>

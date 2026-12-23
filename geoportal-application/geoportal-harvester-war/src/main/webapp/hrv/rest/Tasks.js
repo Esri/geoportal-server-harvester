@@ -31,8 +31,8 @@ define(["dojo/_base/declare",
         return xhr.del("rest/harvester/tasks/"+id,{handleAs: "json"});
       },
       
-      create: function(taskDefinition) {
-        return xhr.post("rest/harvester/tasks",{data: taskDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
+      create: function(taskDefinition, isPublic) {
+        return xhr.post("rest/harvester/tasks"+(isPublic===undefined||isPublic===null? "": "?isPublic="+isPublic),{data: taskDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
       },
       
       update: function(id, taskDefinition) {

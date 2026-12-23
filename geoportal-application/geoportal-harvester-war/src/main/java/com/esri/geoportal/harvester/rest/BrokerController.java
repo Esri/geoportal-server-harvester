@@ -20,6 +20,8 @@ import com.esri.geoportal.harvester.api.ex.DataProcessorException;
 import com.esri.geoportal.harvester.engine.services.Engine;
 import com.esri.geoportal.harvester.engine.utils.BrokerReference.Category;
 import com.esri.geoportal.harvester.support.BrokerResponse;
+import com.esri.geoportal.harvester.beans.OwnershipService;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -90,7 +92,18 @@ public class BrokerController {
     
   @Autowired
   private Engine engine;
-  
+
+  @Autowired
+  private OwnershipService ownership;
+
+  private BrokerResponse toResponse(BrokerReference ref, Map<UUID, OwnershipService.Meta> metas) {
+    BrokerResponse response = BrokerResponse.createFrom(ref);
+    if (response != null) {
+      OwnershipService.Meta meta = ownership.effective(metas != null ? metas.get(ref.getUuid()) : ownership.readMeta(OwnershipService.Kind.BROKER, ref.getUuid()));
+      response.withOwnership(meta.getOwner(), meta.isPublic());
+    }
+    return response;
+  }
 
   /**
    * Lists all input brokers.
@@ -116,7 +129,10 @@ public class BrokerController {
       } catch (IllegalArgumentException ex) {
         // ignore
       }
-      return new ResponseEntity<>(engine.getBrokersService().getBrokersDefinitions(ctg, LocaleContextHolder.getLocale()).stream().map(d->BrokerResponse.createFrom(d)).collect(Collectors.toList()).toArray(new BrokerResponse[0]), HttpStatus.OK);
+      Map<UUID, OwnershipService.Meta> metas = ownership.loadAll(OwnershipService.Kind.BROKER);
+      return new ResponseEntity<>(engine.getBrokersService().getBrokersDefinitions(ctg, LocaleContextHolder.getLocale()).stream()
+              .filter(d -> ownership.canRead(metas.get(d.getUuid())))
+              .map(d->toResponse(d, metas)).collect(Collectors.toList()).toArray(new BrokerResponse[0]), HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(String.format("Error listing all brokers"), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -138,7 +154,10 @@ public class BrokerController {
   public ResponseEntity<BrokerResponse> getBroker(@PathVariable UUID brokerId) {
     try {
       LOG.debug(formatForLog("GET /rest/harvester/brokers/%s", brokerId));
-      return new ResponseEntity<>(BrokerResponse.createFrom(engine.getBrokersService().findBroker(brokerId, LocaleContextHolder.getLocale())), HttpStatus.OK);
+      if (!ownership.allowsRead(OwnershipService.Kind.BROKER, brokerId)) {
+        return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+      }
+      return new ResponseEntity<>(toResponse(engine.getBrokersService().findBroker(brokerId, LocaleContextHolder.getLocale()), null), HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(formatForLog("Error getting broker: %s", brokerId), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -160,6 +179,9 @@ public class BrokerController {
   public ResponseEntity<BrokerResponse> deleteBroker(@PathVariable UUID brokerId) {
     try {
       LOG.debug(formatForLog("DELETE /rest/harvester/brokers/%s", brokerId));
+      if (!ownership.allowsModify(OwnershipService.Kind.BROKER, brokerId)) {
+        return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+      }
       engine.getBrokersService().deleteBroker(brokerId);
       return new ResponseEntity<>(BrokerResponse.createFrom(engine.getBrokersService().findBroker(brokerId, LocaleContextHolder.getLocale())), HttpStatus.OK);
     } catch (DataProcessorException ex) {
@@ -186,10 +208,16 @@ public class BrokerController {
                     content = @Content(
                             mediaType = "application/json",
                             schema = @Schema(implementation = EntityDefinition.class)
-                    )) @RequestBody EntityDefinition brokerDefinition) {
+                    )) @RequestBody EntityDefinition brokerDefinition,
+                    @RequestParam(value = "isPublic", required = false) Boolean isPublic) {
     try {
       LOG.debug(ESAPI.encoder().encodeForHTML(String.format("POST /rest/harvester/brokers <-- %s", brokerDefinition)));
-      return new ResponseEntity<>(BrokerResponse.createFrom(engine.getBrokersService().createBroker(brokerDefinition, LocaleContextHolder.getLocale())), HttpStatus.OK);
+      BrokerReference created = engine.getBrokersService().createBroker(brokerDefinition, LocaleContextHolder.getLocale());
+      if (created != null) {
+        // owner is always set by the server from the authenticated user
+        ownership.registerNew(OwnershipService.Kind.BROKER, created.getUuid(), isPublic);
+      }
+      return new ResponseEntity<>(toResponse(created, null), HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(String.format("Error creating broker: %s", brokerDefinition), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -216,12 +244,20 @@ public class BrokerController {
                             mediaType = "application/json",
                             schema = @Schema(implementation = EntityDefinition.class)
                     )
-            ) @RequestBody EntityDefinition brokerDefinition, @PathVariable UUID brokerId) {
+            ) @RequestBody EntityDefinition brokerDefinition, @PathVariable UUID brokerId,
+            @RequestParam(value = "isPublic", required = false) Boolean isPublic) {
     try {
       LOG.debug(formatForLog("PUT /rest/harvester/brokers/%s <-- %s", brokerId, brokerDefinition));
+      if (!ownership.allowsModify(OwnershipService.Kind.BROKER, brokerId)) {
+        return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+      }
       BrokerReference brokerReference = engine.getBrokersService().updateBroker(brokerId, brokerDefinition, LocaleContextHolder.getLocale());
       engine.getTasksService().updateTaskDefinitions(brokerDefinition);
-      return new ResponseEntity<>(BrokerResponse.createFrom(brokerReference), HttpStatus.OK);
+      if (brokerReference != null && isPublic != null) {
+        // owner stays immutable; only visibility can be changed (owner/admin only, checked above)
+        ownership.setPublic(OwnershipService.Kind.BROKER, brokerId, isPublic);
+      }
+      return new ResponseEntity<>(toResponse(brokerReference, null), HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(formatForLog("Error updating broker: %s <-- %s", brokerId, brokerDefinition), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);

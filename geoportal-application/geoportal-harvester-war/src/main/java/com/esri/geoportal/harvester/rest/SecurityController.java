@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.esri.geoportal.base.security.SecurityConfigProperties;
+import com.esri.geoportal.harvester.beans.OwnershipService;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -22,6 +23,34 @@ public class SecurityController {
 
     @Autowired
     private SecurityConfigProperties securityConfigProperties;
+
+    @Autowired
+    private OwnershipService ownershipService;
+
+    /**
+     * Gets object ownership configuration for the UI.
+     *
+     * @return <code>{"enforced": true|false}</code>; when not enforced (flag off or no
+     * authenticated user) the UI must treat all objects as public
+     */
+    @GetMapping("/ownership-config")
+    public ResponseEntity<Map<String, Object>> getOwnershipConfig() {
+        return ResponseEntity.ok(Map.of("enforced", ownershipService.isEnforced()));
+    }
+
+    /**
+     * Gets the name of the currently authenticated user.
+     *
+     * @param authentication current authentication (may be null)
+     * @return <code>{"name": "..."}</code>
+     */
+    @GetMapping("/user")
+    public ResponseEntity<Map<String, Object>> getUser(org.springframework.security.core.Authentication authentication) {
+        String name = authentication != null && authentication.isAuthenticated() ? authentication.getName() : "";
+        java.util.List<String> authorities = authentication == null ? java.util.List.of()
+            : authentication.getAuthorities().stream().map(a -> a.getAuthority()).collect(java.util.stream.Collectors.toList());
+        return ResponseEntity.ok(Map.of("name", name == null ? "" : name, "authorities", authorities));
+    }
 
     /**
      * Get ArcGIS OAuth2 configuration for the UI.

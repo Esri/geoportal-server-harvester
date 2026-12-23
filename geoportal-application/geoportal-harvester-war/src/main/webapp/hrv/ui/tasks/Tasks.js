@@ -284,7 +284,7 @@ define(["dojo/_base/declare",
           var taskDefinition = evt.taskDefinition;
           
           // use API create new task
-          TasksREST.create(json.stringify(taskDefinition)).then(
+          TasksREST.create(json.stringify(taskDefinition),evt.isPublic).then(
             lang.hitch({taskEditorPane: taskEditorPane, taskEditorDialog: taskEditorDialog, self: this},function(){
               this.taskEditorDialog.destroy();
               this.taskEditorPane.destroy();

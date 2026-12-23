@@ -26,6 +26,8 @@ define(["dojo/_base/declare",
         "dojo/query",
         "dojo/topic",
         "dijit/form/Form",
+        "dijit/form/CheckBox",
+        "hrv/rest/Ownership",
         "hrv/rest/Connectors",
         "hrv/ui/main/UIRenderer"
       ],
@@ -33,7 +35,7 @@ define(["dojo/_base/declare",
            _WidgetBase,_TemplatedMixin,_WidgetsInTemplateMixin,
            i18n,template,
            lang,array,domConstruct,query,topic,
-           Form,
+           Form,CheckBox,OwnershipREST,
            ConnectorsREST,
            Renderer
           ){
@@ -58,8 +60,20 @@ define(["dojo/_base/declare",
         if (this.data) {
           this.typeSelector.setDisabled(true);
         }
+        this.initIsPublic();
       },
       
+      initIsPublic: function() {
+        // default: private; when ownership is not enforced everything is public (checkbox locked)
+        this.isPublicCheck.set("checked", !!(this.data && this.data.isPublic));
+        OwnershipREST.isEnforced().then(lang.hitch(this,function(enforced){
+          if (!enforced) {
+            this.isPublicCheck.set("checked", true);
+            this.isPublicCheck.set("disabled", true);
+          }
+        }));
+      },
+
       processConnectors: function(response) {
         array.forEach(response.sort(function(a, b){
           var t1 = a.label;
@@ -91,6 +105,8 @@ define(["dojo/_base/declare",
       updateArgumentsForm: function(args) {
         this.resetForm();
         this.rendHandler = Renderer.render(this.formNode,args);
+        // keep the "Public" row as the last line of the form
+        domConstruct.place(this.isPublicLineNode, this.formNode, "last");
       },
       
       resetForm: function() {
@@ -98,7 +114,10 @@ define(["dojo/_base/declare",
           this.rendHandler.destroy();
           this.rendHandler = null;
         }
-        var formNodes = query("> div", this.formNode).splice(2);
+        var isPublicLineNode = this.isPublicLineNode;
+        var formNodes = array.filter(query("> div", this.formNode), function(node){
+          return node !== isPublicLineNode;
+        }).splice(2);
         array.forEach(formNodes,function(node){
           domConstruct.destroy(node);
         });
@@ -129,7 +148,7 @@ define(["dojo/_base/declare",
           }
           delete brokerDefinition.properties.type;
           delete brokerDefinition.properties.label;
-          this.emit("submit",{brokerDefinition: brokerDefinition});
+          this.emit("submit",{brokerDefinition: brokerDefinition, isPublic: this.isPublicCheck.get("checked")});
         }
       }
     });

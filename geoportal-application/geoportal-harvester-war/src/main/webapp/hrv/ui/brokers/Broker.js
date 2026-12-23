@@ -84,7 +84,7 @@ define(["dojo/_base/declare",
                         brokerDefinitionProp["agp-token"]= token;
 
                         // use API to update broker
-                        BrokersREST.update(brokerDefinition.uuid,json.stringify(brokerDefinition)).then(
+                        BrokersREST.update(brokerDefinition.uuid,json.stringify(brokerDefinition),evt.isPublic).then(
                         lang.hitch({brokerEditorPane: brokerEditorPane, brokerEditorDialog: brokerEditorDialog, self: this},function(){
                           topic.publish("msg"); // clear any former errors
                           this.brokerEditorDialog.destroy();
@@ -103,7 +103,7 @@ define(["dojo/_base/declare",
             {
                 brokerDefinitionProp["agp-token"]= "";
                 // use API to update broker
-                BrokersREST.update(brokerDefinition.uuid,json.stringify(brokerDefinition)).then(
+                BrokersREST.update(brokerDefinition.uuid,json.stringify(brokerDefinition),evt.isPublic).then(
                 lang.hitch({brokerEditorPane: brokerEditorPane, brokerEditorDialog: brokerEditorDialog, self: this},function(){
                   topic.publish("msg"); // clear any former errors
                   this.brokerEditorDialog.destroy();

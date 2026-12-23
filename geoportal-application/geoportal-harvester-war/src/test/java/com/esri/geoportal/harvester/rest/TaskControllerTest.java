@@ -2,6 +2,7 @@ package com.esri.geoportal.harvester.rest;
 
 import com.esri.geoportal.harvester.api.ProcessInstance;
 import com.esri.geoportal.harvester.api.defs.Task;
+import com.esri.geoportal.harvester.beans.OwnershipService;
 import com.esri.geoportal.harvester.api.ex.DataProcessorException;
 import com.esri.geoportal.harvester.engine.defaults.DefaultProcessesService;
 import com.esri.geoportal.harvester.engine.services.Engine;
@@ -113,6 +114,21 @@ public class TaskControllerTest {
     Field field = TaskController.class.getDeclaredField("engine");
     field.setAccessible(true);
     field.set(controller, engine);
+    // ownership not enforced: everything is accessible
+    OwnershipService ownership = new OwnershipService() {
+      @Override
+      public boolean allowsRead(OwnershipService.Kind kind, UUID id) {
+        return true;
+      }
+
+      @Override
+      public boolean isEnforced() {
+        return false;
+      }
+    };
+    Field ownershipField = TaskController.class.getDeclaredField("ownership");
+    ownershipField.setAccessible(true);
+    ownershipField.set(controller, ownership);
     return controller;
   }
 }

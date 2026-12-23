@@ -21,7 +21,8 @@ define({
       error: "Error",
       ok: "OK",
       open: "Open",
-      all: "All"
+      all: "All",
+      isPublic: "Public (visible to all users)"
     },
 
     periodical: {

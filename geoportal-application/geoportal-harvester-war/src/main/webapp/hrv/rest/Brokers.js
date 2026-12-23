@@ -39,12 +39,12 @@ define(["dojo/_base/declare",
         return xhr.del(REST+"/"+id,{handleAs: "json"});
       },
       
-      create: function(brokerDefinition) {
-        return xhr.post(REST,{data: brokerDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
+      create: function(brokerDefinition, isPublic) {
+        return xhr.post(REST+(isPublic===undefined||isPublic===null? "": "?isPublic="+isPublic),{data: brokerDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
       },
       
-      update: function(id, brokerDefinition) {
-        return xhr.put(REST+"/"+id,{data: brokerDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
+      update: function(id, brokerDefinition, isPublic) {
+        return xhr.put(REST+"/"+id+(isPublic===undefined||isPublic===null? "": "?isPublic="+isPublic),{data: brokerDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
       }
     };
 });

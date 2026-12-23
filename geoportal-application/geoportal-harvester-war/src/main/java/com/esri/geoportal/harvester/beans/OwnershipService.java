@@ -1,0 +1,312 @@
+/*
+ * Copyright 2016 Esri, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.esri.geoportal.harvester.beans;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+
+/**
+ * Object ownership service for brokers and tasks.
+ * <p>
+ * Dual mode:
+ * <ul>
+ * <li>enforced ({@code security.object-ownership.enforced=true}, default): objects have an owner
+ * and a public flag; read = owner or public or admin; modify/delete = owner or admin.</li>
+ * <li>not enforced: everything is public, owner is informational only (optional), no checks.</li>
+ * </ul>
+ * Owner and public flag are stored in dedicated DB columns (not in the JSON definition),
+ * so they cannot be spoofed through the request payload.
+ */
+@Service
+public class OwnershipService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(OwnershipService.class);
+  private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+
+  /**
+   * Kind of owned object.
+   */
+  public enum Kind {
+    BROKER("BROKERS"), TASK("TASKS");
+
+    private final String table;
+
+    private Kind(String table) {
+      this.table = table;
+    }
+  }
+
+  /**
+   * Ownership metadata.
+   */
+  public static final class Meta {
+    private final String owner;
+    private final boolean isPublic;
+
+    public Meta(String owner, boolean isPublic) {
+      this.owner = owner;
+      this.isPublic = isPublic;
+    }
+
+    public String getOwner() {
+      return owner;
+    }
+
+    public boolean isPublic() {
+      return isPublic;
+    }
+  }
+
+  @Autowired
+  private DataSource dataSource;
+
+  @Value("${security.object-ownership.enforced:true}")
+  private boolean enforced;
+
+  /**
+   * Checks if ownership is enforced for the current request: the flag is on and
+   * there is an authenticated user (when Spring Security is not applied there is
+   * no user, so everything is public).
+   * @return <code>true</code> if ownership is enforced
+   */
+  public boolean isEnforced() {
+    return enforced && currentUser() != null;
+  }
+
+  /**
+   * Gets current user name.
+   * @return user name or <code>null</code> if not authenticated
+   */
+  public String currentUser() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated()) {
+      return null;
+    }
+    return auth.getName();
+  }
+
+  /**
+   * Checks if current user is an admin.
+   * @return <code>true</code> if admin
+   */
+  public boolean isAdmin() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    if (auth == null) {
+      return false;
+    }
+    for (GrantedAuthority ga : auth.getAuthorities()) {
+      if (ADMIN_AUTHORITY.equals(ga.getAuthority())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Allows read access. Returns <code>true</code> when the object doesn't exist
+   * (so that callers keep their normal "not found" handling).
+   * @param kind kind
+   * @param id id
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsRead(Kind kind, UUID id) {
+    if (!isEnforced() || id == null || isAdmin()) {
+      return true;
+    }
+    Meta meta = readMeta(kind, id);
+    return meta == null || canRead(meta);
+  }
+
+  /**
+   * Allows modify/delete access. Returns <code>true</code> when the object doesn't exist.
+   * @param kind kind
+   * @param id id
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsModify(Kind kind, UUID id) {
+    if (!isEnforced() || id == null || isAdmin()) {
+      return true;
+    }
+    Meta meta = readMeta(kind, id);
+    return meta == null || isOwner(meta);
+  }
+
+  /**
+   * Allows read access to the object (already loaded metadata).
+   * @param meta metadata (may be <code>null</code>)
+   * @return <code>true</code> if allowed
+   */
+  public boolean canRead(Meta meta) {
+    if (!isEnforced() || isAdmin() || meta == null) {
+      return true;
+    }
+    return meta.isPublic() || isOwner(meta);
+  }
+
+  private boolean isOwner(Meta meta) {
+    String user = currentUser();
+    return user != null && user.equals(meta.getOwner());
+  }
+
+  /**
+   * Allows read access to a task by task id given as text. Unknown tasks/ids are allowed.
+   * @param taskId task id (may be <code>null</code>)
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsReadTask(UUID taskId) {
+    return taskId == null ? (!isEnforced() || isAdmin()) : allowsRead(Kind.TASK, taskId);
+  }
+
+  /**
+   * Allows read access to the task owning the event.
+   * @param eventId event id
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsReadEvent(UUID eventId) {
+    if (!isEnforced() || isAdmin()) {
+      return true;
+    }
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("SELECT taskid FROM EVENTS WHERE id = ?")) {
+      st.setString(1, eventId.toString());
+      try (ResultSet rs = st.executeQuery()) {
+        if (rs.next()) {
+          return allowsRead(Kind.TASK, UUID.fromString(rs.getString(1)));
+        }
+      }
+    } catch (SQLException | IllegalArgumentException ex) {
+      LOG.warn("Error checking event ownership", ex);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Reads metadata.
+   * @param kind kind
+   * @param id id
+   * @return metadata or <code>null</code> if object doesn't exist
+   */
+  public Meta readMeta(Kind kind, UUID id) {
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("SELECT ownerName, isPublic FROM " + kind.table + " WHERE id = ?")) {
+      st.setString(1, id.toString());
+      try (ResultSet rs = st.executeQuery()) {
+        if (rs.next()) {
+          return new Meta(rs.getString(1), rs.getBoolean(2));
+        }
+      }
+    } catch (SQLException ex) {
+      LOG.warn("Error reading ownership metadata", ex);
+    }
+    return null;
+  }
+
+  /**
+   * Loads metadata of all objects of the kind.
+   * @param kind kind
+   * @return map id to metadata
+   */
+  public Map<UUID, Meta> loadAll(Kind kind) {
+    HashMap<UUID, Meta> map = new HashMap<>();
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("SELECT id, ownerName, isPublic FROM " + kind.table);
+            ResultSet rs = st.executeQuery()) {
+      while (rs.next()) {
+        try {
+          map.put(UUID.fromString(rs.getString(1)), new Meta(rs.getString(2), rs.getBoolean(3)));
+        } catch (IllegalArgumentException ex) {
+          LOG.warn("Invalid id in ownership metadata", ex);
+        }
+      }
+    } catch (SQLException ex) {
+      LOG.warn("Error loading ownership metadata", ex);
+    }
+    return map;
+  }
+
+  /**
+   * Gets effective metadata for the response: public is always <code>true</code> when not enforced.
+   * @param meta stored metadata (may be <code>null</code>)
+   * @return effective metadata
+   */
+  public Meta effective(Meta meta) {
+    String owner = meta != null ? meta.getOwner() : null;
+    boolean pub = !isEnforced() || meta == null || meta.isPublic();
+    return new Meta(owner, pub);
+  }
+
+  /**
+   * Registers a newly created object: owner is set from the authenticated user
+   * (never from the request).
+   * @param kind kind
+   * @param id id
+   * @param isPublic requested visibility (<code>null</code> for default)
+   */
+  public void registerNew(Kind kind, UUID id, Boolean isPublic) {
+    boolean pub = isEnforced() ? Boolean.TRUE.equals(isPublic) : true;
+    write(kind, id, currentUser(), pub);
+  }
+
+  /**
+   * Changes visibility. Caller is responsible for checking modify access.
+   * @param kind kind
+   * @param id id
+   * @param isPublic visibility
+   */
+  public void setPublic(Kind kind, UUID id, boolean isPublic) {
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("UPDATE " + kind.table + " SET isPublic = ? WHERE id = ?")) {
+      st.setBoolean(1, isPublic);
+      st.setString(2, id.toString());
+      st.executeUpdate();
+    } catch (SQLException ex) {
+      LOG.warn("Error updating visibility", ex);
+    }
+  }
+
+  private void write(Kind kind, UUID id, String owner, boolean isPublic) {
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("UPDATE " + kind.table + " SET ownerName = ?, isPublic = ? WHERE id = ?")) {
+      st.setString(1, owner);
+      st.setBoolean(2, isPublic);
+      st.setString(3, id.toString());
+      st.executeUpdate();
+    } catch (SQLException ex) {
+      LOG.warn("Error storing ownership metadata", ex);
+    }
+  }
+}

@@ -113,6 +113,41 @@ body {
   margin-right: 30px;
 }
 
+.h-user-menu {
+  position: relative;
+  align-self: center;
+  margin-right: 20px;
+  font-size: 14px;
+}
+
+.h-user-link {
+  color: #404040;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.h-user-dropdown {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  min-width: 100px;
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+  z-index: 1000;
+}
+
+.h-user-dropdown a {
+  display: block;
+  padding: 6px 12px;
+  color: #404040;
+  text-decoration: none;
+}
+
+.h-user-dropdown a:hover {
+  background: #f3f3f3;
+}
+
 .h-stage-layout {
   display: flex;
   flex: 1 1 auto;
@@ -1010,3 +1045,22 @@ body {
   background-color: #007ac2 !important;
 }
 
+/* Dialog close cross: keep the theme's icon, just make it darker */
+.calcite .dijitDialogCloseIcon,
+.dijitDialogCloseIcon {
+  opacity: 1 !important;
+  color: #000 !important;
+  filter: brightness(0);
+}
+
+.calcite .dijitDialogCloseIcon:before,
+.dijitDialogCloseIcon:before {
+  color: #000 !important;
+}
+
+.calcite .dijitDialogCloseIconHover,
+.dijitDialogCloseIconHover,
+.dijitDialogCloseIcon:hover {
+  opacity: 1 !important;
+  filter: brightness(0) drop-shadow(0 0 1px #000);
+}

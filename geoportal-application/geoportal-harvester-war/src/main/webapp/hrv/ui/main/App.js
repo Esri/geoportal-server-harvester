@@ -52,11 +52,14 @@ define(["dojo/_base/declare",
     
       postCreate: function(){
 		var btnLogout = document.getElementById("btnLogout");
-		if(config.app.secure) {
-            btnLogout.style.display = "block";
-        } else {
-            btnLogout.style.display = "none";
-        }
+		btnLogout.style.display = "none";
+		this._loadUserName();
+		var self = this;
+		document.addEventListener("click", function(e) {
+		  if (self.userDropdownNode && !btnLogout.contains(e.target)) {
+		    self.userDropdownNode.style.display = "none";
+		  }
+		});
 		
         // home
         router.register("/", function() {
@@ -108,6 +111,30 @@ define(["dojo/_base/declare",
           router.go("/home");
         }
       },
+	  _loadUserName: function() {
+	    var node = this.userNameNode;
+	    // Use the session cookie like all other UI REST calls (no Bearer header).
+	    var parts = window.location.pathname.split('/').filter(Boolean);
+	    var context = parts.length > 0 ? '/' + parts[0] : '';
+	    fetch(context + '/rest/harvester/security/user', {credentials: 'include'})
+	      .then(function(r) { return r.ok ? r.json() : {}; })
+	      .then(function(d) {
+	        node.textContent = d.name || '';
+	        if (d.name || config.app.secure) {
+	          document.getElementById("btnLogout").style.display = "block";
+	        }
+	      })
+	      .catch(function(e) { console.warn('Cannot load user name', e); });
+	  },
+	  _onToggleUserMenu: function(evt) {
+	    if (evt) { evt.preventDefault(); }
+	    var s = this.userDropdownNode.style;
+	    s.display = s.display === "none" ? "block" : "none";
+	  },
+	  _onLogoutClick: function(evt) {
+	    if (evt) { evt.preventDefault(); }
+	    this._onLogout();
+	  },
 	  _onLogout: function() {
 	  		console.log('Logout initiated');
 	  		const ORIGIN = window.location.origin || (window.location.protocol + '//' + window.location.host);		

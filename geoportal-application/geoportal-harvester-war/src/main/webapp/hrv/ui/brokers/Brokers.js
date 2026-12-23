@@ -203,7 +203,7 @@ define(["dojo/_base/declare",
           var brokerDefinition = evt.brokerDefinition;
           
           // use API create new broker
-          BrokersREST.create(json.stringify(brokerDefinition)).then(
+          BrokersREST.create(json.stringify(brokerDefinition),evt.isPublic).then(
             lang.hitch({brokerEditorPane: brokerEditorPane, brokerEditorDialog: brokerEditorDialog, self: this},function(){
               this.brokerEditorDialog.destroy();
               this.brokerEditorPane.destroy();
