@@ -809,15 +809,32 @@ public class AgpClient implements Closeable {
    * Metadata format.
    */
   public static enum MetadataFormat {
-    DEFAULT, ISO19115, FGDC, INSPIRE;
+    DEFAULT("default"),
+    DCPLUS("dcplus"),
+    FGDC("fgdc"),
+    INSPIRE("inspire"),
+    ISO19115("iso19115"),
+    ISO19115_3("iso19115-3"),
+    ISO19115_3v2("iso19115-3v2"),
+    ISO19139("iso19139"),
+    ISO19139_3_2("iso19139-3.2"),
+    NAP("nap");
+    
+    private final String value;
+    
+    MetadataFormat(String value) {
+      this.value = value;
+    }
     
     @Override
     public String toString() {
-      return name().toLowerCase();
+      return value;
     }
     
     public static MetadataFormat parse(String fmt, MetadataFormat def) {
-      return Arrays.stream(MetadataFormat.values()).filter(f -> f.name().equalsIgnoreCase(fmt)).findFirst().orElse(def);
+      return Arrays.stream(MetadataFormat.values())
+              .filter(f -> f.name().equalsIgnoreCase(fmt) || f.value.equalsIgnoreCase(fmt))
+              .findFirst().orElse(def);
     }
   }
 }
