@@ -49,3 +49,6 @@ nb-configuration.xml
 /.idea
 nb-configuration.xml
 nb-configuration.xml
+.vscode/launch.json
+.vscode/tasks.json
+.vscode/tomcat.ps1
