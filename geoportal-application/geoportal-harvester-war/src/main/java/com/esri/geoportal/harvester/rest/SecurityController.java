@@ -39,6 +39,20 @@ public class SecurityController {
     }
 
     /**
+     * Gets UI security configuration (public endpoint, used by the login page and main app).
+     *
+     * @return <code>{"secure": bool, "arcGISAuthEnabled": bool, "localAccountAuthEnabled": bool}</code>
+     */
+    @GetMapping("/ui-config")
+    public ResponseEntity<Map<String, Object>> getUiConfig() {
+        return ResponseEntity.ok(Map.of(
+            "secure", securityConfigProperties.isUiSecure(),
+            "arcGISAuthEnabled", securityConfigProperties.isArcgisAuthEnabled(),
+            "localAccountAuthEnabled", securityConfigProperties.isLocalAuthEnabled()
+        ));
+    }
+
+    /**
      * Gets the name of the currently authenticated user.
      *
      * @param authentication current authentication (may be null)

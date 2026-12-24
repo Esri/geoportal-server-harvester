@@ -42,6 +42,12 @@ public class SecurityConfigProperties {
     @Value("${security.arcgis.auth.enabled:false}")
     private boolean arcgisAuthEnabled;
 
+    @Value("${security.ui.secure:true}")
+    private boolean uiSecure;
+
+    @Value("${security.local.auth.enabled:true}")
+    private boolean localAuthEnabled;
+
 	@Value("${security.arcgis.clientId:}")
     private String arcgisClientId;
 	
@@ -110,6 +116,14 @@ public class SecurityConfigProperties {
 
     public boolean isArcgisAuthEnabled() {
         return arcgisAuthEnabled;
+    }
+
+    public boolean isUiSecure() {
+        return uiSecure;
+    }
+
+    public boolean isLocalAuthEnabled() {
+        return localAuthEnabled;
     }
     
     public String getArcgisAuthorizationURI() {
