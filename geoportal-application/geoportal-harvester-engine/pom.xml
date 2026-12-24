@@ -4,7 +4,7 @@
     <parent>
         <artifactId>geoportal-application</artifactId>
         <groupId>com.esri.geoportal</groupId>
-        <version>4.1.0</version>
+        <version>4.2.0</version>
     </parent>
     <artifactId>geoportal-harvester-engine</artifactId>
     <name>Esri :: Geoportal Server :: Harvester :: Application :: Engine</name>
@@ -145,5 +145,5 @@
             <optional>false</optional>
         </dependency>
     </dependencies>
-    <version>4.1.0</version>
+    <version>4.2.0</version>
 </project>
