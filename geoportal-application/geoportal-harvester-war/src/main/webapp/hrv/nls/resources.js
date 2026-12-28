@@ -103,6 +103,7 @@ define({
       groupBy: "Group by input",
       add: "Add",
       run: "Run",
+      edit: "Edit",
       rename: "Rename",
       export: "Export",
       remove: "Delete",
@@ -158,6 +159,8 @@ define({
         remove: "Error removing task",
         execute: "Error executing task",
         create: "Error creating task",
+        update: "Error updating task",
+        noInput: "Please, select input broker",
       },
     },
 

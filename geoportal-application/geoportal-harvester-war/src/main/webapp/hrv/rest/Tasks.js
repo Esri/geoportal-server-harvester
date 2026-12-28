@@ -35,8 +35,8 @@ define(["dojo/_base/declare",
         return xhr.post("rest/harvester/tasks"+(isPublic===undefined||isPublic===null? "": "?isPublic="+isPublic),{data: taskDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
       },
       
-      update: function(id, taskDefinition) {
-        return xhr.put("rest/harvester/tasks/"+id,{data: taskDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
+      update: function(id, taskDefinition, isPublic) {
+        return xhr.put("rest/harvester/tasks/"+id+(isPublic===undefined||isPublic===null? "": "?isPublic="+isPublic),{data: taskDefinition, handleAs: "json", headers: {"Content-Type": "application/json"}});
       },
       
       read: function(id) {

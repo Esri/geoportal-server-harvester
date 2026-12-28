@@ -762,6 +762,17 @@ body {
   text-decoration: underline;
 }
 
+.h-task-edit-link {
+  cursor: pointer;
+  color: #2890ce;
+  line-height: 24px;
+  margin-left: 8px;
+}
+
+.h-task-edit-link:hover {
+  text-decoration: underline;
+}
+
 .h-tasks-content {
   display: flex;
   flex-direction: column;

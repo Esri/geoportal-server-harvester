@@ -2,7 +2,7 @@
         locale: "en",
         parseOnLoad: true,
         // bump this token whenever UI modules/templates/nls change, to defeat stale browser caches
-        cacheBust: "v=20261222",
+        cacheBust: "v=20261228a",
         packages: [
          {
               name: "esri4",

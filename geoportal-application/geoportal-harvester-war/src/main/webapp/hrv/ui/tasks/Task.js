@@ -37,6 +37,7 @@ define([
   "hrv/rest/Triggers",
   "hrv/ui/tasks/SchedulerEditorPane",
   "hrv/ui/tasks/TaskRenamePane",
+  "hrv/ui/tasks/TaskEditorPane",
   "hrv/utils/TaskUtils",
   "hrv/utils/TriggerUtils",
   "dojo/dom-style"
@@ -63,6 +64,7 @@ define([
   TriggersREST,
   SchedulerEditorPane,
   TaskRenamePane,
+  TaskEditorPane,
   TaskUtils, TriggerUtils,
   domStyle
 ) {
@@ -79,6 +81,7 @@ define([
       domAttr.set(this.exportNode, "href", TasksREST.export(this.data.uuid));
       // User/Publisher: on public tasks of others only Run, Export and History are available
       if (!this.isModifiable()) {
+        domStyle.set(this.editNode, "display", "none");
         domStyle.set(this.scheduleNode, "display", "none");
         domStyle.set(this.renameNode, "display", "none");
         domStyle.set(this.removeNode, "display", "none");
@@ -182,6 +185,52 @@ define([
 
     _onHistory: function () {
       this.emit("history",{uuid: this.data.uuid});
+    },
+
+    _onEdit: function () {
+      if (!this.isModifiable()) return;
+      var taskEditorPane = new TaskEditorPane({ task: this.data });
+
+      var taskEditorDialog = new Dialog({
+        title: this.i18n.tasks.editor.caption,
+        content: taskEditorPane,
+        onHide: function () {
+          taskEditorDialog.destroy();
+          taskEditorPane.destroy();
+        }
+      });
+      this.own(taskEditorPane);
+      this.own(taskEditorDialog);
+
+      this.own(
+        on(
+          taskEditorPane,
+          "submit",
+          lang.hitch(this, function (evt) {
+            var taskDefinition = evt.taskDefinition;
+            TasksREST.update(this.data.uuid, json.stringify(taskDefinition), evt.isPublic).then(
+              lang.hitch(this, function () {
+                topic.publish("msg"); // clear any former errors
+                this.data.taskDefinition = taskDefinition;
+                if (evt.isPublic !== undefined && evt.isPublic !== null) {
+                  this.data.isPublic = evt.isPublic;
+                }
+                this.label = TaskUtils.makeLabel(this.data.taskDefinition);
+                html.set(this.taskName, this.label);
+                taskEditorDialog.hide();
+                // re-render list (grouping/filters may depend on source/destinations)
+                this.emit("renamed");
+              }),
+              lang.hitch(this, function (error) {
+                console.error(error);
+                topic.publish("msg", new Error(this.i18n.tasks.errors.update));
+              })
+            );
+          })
+        )
+      );
+
+      taskEditorDialog.show();
     },
 
     _onSchedule: function (evt) {

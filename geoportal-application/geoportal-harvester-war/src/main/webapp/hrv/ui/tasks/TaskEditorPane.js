@@ -44,6 +44,8 @@ define(["dojo/_base/declare",
       templateString: template,
       radios: [],
       checks: [],
+      // existing task (TaskResponse) when editing; null when creating
+      task: null,
       
       constructor: function(args) {
         this.data = args;
@@ -52,8 +54,11 @@ define(["dojo/_base/declare",
       postCreate: function(){
         this.radios = [];
         this.checks = [];
-        // default: private; when ownership is not enforced everything is public (checkbox locked)
-        this.isPublicCheck.set("checked", false);
+        if (this.task && this.task.taskDefinition) {
+          domAttr.set(this.taskName, "value", this.task.taskDefinition.name || "");
+        }
+        // default: private (or current visibility when editing); when ownership is not enforced everything is public (checkbox locked)
+        this.isPublicCheck.set("checked", !!(this.task && this.task.isPublic));
         OwnershipREST.isEnforced().then(lang.hitch(this,function(enforced){
           if (!enforced) {
             this.isPublicCheck.set("checked", true);
@@ -87,6 +92,32 @@ define(["dojo/_base/declare",
         array.forEach(response,lang.hitch(this,this.addInput));
       },
       
+      /**
+       * Checks if the entity definition (from the task) refers to the broker.
+       * Matches by broker reference (uuid) or, if not available, by type and label.
+       */
+      matchesBroker: function(entityDefinition, broker) {
+        if (!entityDefinition || !broker) return false;
+        if (entityDefinition.ref) {
+          return entityDefinition.ref === broker.uuid || 
+                 (!!broker.brokerDefinition && entityDefinition.ref === broker.brokerDefinition.ref);
+        }
+        return !!broker.brokerDefinition &&
+               entityDefinition.type === broker.brokerDefinition.type &&
+               entityDefinition.label === broker.brokerDefinition.label;
+      },
+      
+      isEditedSource: function(input) {
+        return !!(this.task && this.task.taskDefinition) && this.matchesBroker(this.task.taskDefinition.source, input);
+      },
+      
+      isEditedDestination: function(output) {
+        var destinations = this.task && this.task.taskDefinition && this.task.taskDefinition.destinations;
+        return !!destinations && array.some(destinations, lang.hitch(this, function(link){
+          return link && this.matchesBroker(link.action, output);
+        }));
+      },
+      
       addInput: function(input) {
         var count = query("> div", this.inputsNode).length;
         var div = domConstruct.create("div",{class: "h-task-editor-input h-task-editor-broker"},this.inputsNode);
@@ -95,7 +126,7 @@ define(["dojo/_base/declare",
           id: input.uuid,
           value: input.uuid,
           name: "input",
-          checked: count===0,
+          checked: this.task? this.isEditedSource(input): count===0,
           brokerDefinition: input.brokerDefinition
         }, radioDiv);
         this.own(radio);
@@ -124,6 +155,7 @@ define(["dojo/_base/declare",
           id: output.uuid,
           value: output.uuid,
           name: "output",
+          checked: this.isEditedDestination(output),
           brokerDefinition: output.brokerDefinition
         }, checkDiv);
         this.own(check);
@@ -133,11 +165,13 @@ define(["dojo/_base/declare",
       },
       
       _onSubmit: function() {
-        var taskDefinition = {
+        var original = this.task && this.task.taskDefinition;
+        // when editing keep all other task properties (keywords, incremental, ignoreRobotsTxt, processor, ref, ...)
+        var taskDefinition = lang.mixin(original? lang.clone(original): {}, {
           name: domAttr.get(this.taskName, "value"),
           source: null,
           destinations: []
-        };
+        });
         array.forEach(this.radios,lang.hitch(this,function(radio){
           if (radio.checked) {
             taskDefinition.source = radio.brokerDefinition;
@@ -145,9 +179,17 @@ define(["dojo/_base/declare",
         }));
         array.forEach(this.checks,lang.hitch(this,function(checks){
           if (checks.checked) {
-            taskDefinition.destinations.push({action: checks.brokerDefinition});
+            // keep existing link (with its drains) when the destination was already part of the task
+            var existing = original && original.destinations? array.filter(original.destinations, lang.hitch(this, function(link){
+              return link && this.matchesBroker(link.action, {uuid: checks.value, brokerDefinition: checks.brokerDefinition});
+            }))[0]: null;
+            taskDefinition.destinations.push(existing? lang.clone(existing): {action: checks.brokerDefinition});
           }
         }));
+        if (!taskDefinition.source) {
+          topic.publish("msg", new Error(this.i18n.tasks.errors.noInput));
+          return;
+        }
         this.emit("submit",{taskDefinition: taskDefinition, isPublic: this.isPublicCheck.get("checked")});
       }
     });
