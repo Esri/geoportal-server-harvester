@@ -26,6 +26,7 @@ public final class TaskResponse {
   private final TaskDefinition taskDefinition;
   private String owner;
   private boolean isPublic = true;
+  private boolean canModify = true;
 
   /**
    * Creates instance of the task info.
@@ -79,6 +80,24 @@ public final class TaskResponse {
    */
   public boolean getIsPublic() {
     return isPublic;
+  }
+
+  /**
+   * Sets whether the current user may modify/delete the task.
+   * @param canModify <code>true</code> if modifiable
+   * @return this response
+   */
+  public TaskResponse withCanModify(boolean canModify) {
+    this.canModify = canModify;
+    return this;
+  }
+
+  /**
+   * Checks if the current user may modify/delete the task.
+   * @return <code>true</code> if modifiable
+   */
+  public boolean getCanModify() {
+    return canModify;
   }
   
   @Override

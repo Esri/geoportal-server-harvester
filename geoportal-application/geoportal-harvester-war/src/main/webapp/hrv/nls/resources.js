@@ -74,6 +74,7 @@ define({
       input: "Input brokers",
       output: "Output brokers",
       edit: "Edit",
+      view: "View",
       remove: "Remove",
       add: "Add",
       hint: "Hint",

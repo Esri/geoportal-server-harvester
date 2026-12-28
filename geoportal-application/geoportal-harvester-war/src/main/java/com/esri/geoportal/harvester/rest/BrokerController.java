@@ -99,8 +99,9 @@ public class BrokerController {
   private BrokerResponse toResponse(BrokerReference ref, Map<UUID, OwnershipService.Meta> metas) {
     BrokerResponse response = BrokerResponse.createFrom(ref);
     if (response != null) {
-      OwnershipService.Meta meta = ownership.effective(metas != null ? metas.get(ref.getUuid()) : ownership.readMeta(OwnershipService.Kind.BROKER, ref.getUuid()));
-      response.withOwnership(meta.getOwner(), meta.isPublic());
+      OwnershipService.Meta stored = metas != null ? metas.get(ref.getUuid()) : ownership.readMeta(OwnershipService.Kind.BROKER, ref.getUuid());
+      OwnershipService.Meta meta = ownership.effective(stored);
+      response.withOwnership(meta.getOwner(), meta.isPublic()).withCanModify(ownership.canModify(stored));
     }
     return response;
   }

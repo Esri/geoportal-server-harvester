@@ -171,6 +171,20 @@ public class OwnershipService {
     return meta.isPublic() || isOwner(meta);
   }
 
+  /**
+   * Allows modify/delete access to the object (already loaded metadata).
+   * Users and publishers may only view public objects of others; only the
+   * owner or an admin may edit or delete.
+   * @param meta metadata (may be <code>null</code>)
+   * @return <code>true</code> if allowed
+   */
+  public boolean canModify(Meta meta) {
+    if (!isEnforced() || isAdmin() || meta == null) {
+      return true;
+    }
+    return isOwner(meta);
+  }
+
   private boolean isOwner(Meta meta) {
     String user = currentUser();
     return user != null && user.equals(meta.getOwner());

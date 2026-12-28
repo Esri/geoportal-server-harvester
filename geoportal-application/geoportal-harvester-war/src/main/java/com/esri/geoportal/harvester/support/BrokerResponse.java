@@ -30,6 +30,7 @@ public final class BrokerResponse {
   private final String resourceLocator;
   private String owner;
   private boolean isPublic = true;
+  private boolean canModify = true;
 
   /**
    * Creates instance of the broker response.
@@ -109,5 +110,23 @@ public final class BrokerResponse {
    */
   public boolean getIsPublic() {
     return isPublic;
+  }
+
+  /**
+   * Sets whether the current user may modify/delete the broker.
+   * @param canModify <code>true</code> if modifiable
+   * @return this response
+   */
+  public BrokerResponse withCanModify(boolean canModify) {
+    this.canModify = canModify;
+    return this;
+  }
+
+  /**
+   * Checks if the current user may modify/delete the broker.
+   * @return <code>true</code> if modifiable
+   */
+  public boolean getCanModify() {
+    return canModify;
   }
 }

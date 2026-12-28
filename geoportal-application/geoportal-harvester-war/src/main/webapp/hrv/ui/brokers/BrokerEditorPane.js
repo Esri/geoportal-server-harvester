@@ -45,6 +45,7 @@ define(["dojo/_base/declare",
       templateString: template,
       connectorTemplates: {},
       rendHandler: null,
+      readOnly: false,
       
       constructor: function(args) {
         this.data = args;
@@ -60,12 +61,31 @@ define(["dojo/_base/declare",
         if (this.data) {
           this.typeSelector.setDisabled(true);
         }
+        if (this.readOnly) {
+          this.footerNode.style.display = "none";
+        }
         this.initIsPublic();
+      },
+      
+      applyReadOnly: function() {
+        if (!this.readOnly) return;
+        array.forEach(this.formWidget.getDescendants(), function(w){
+          if (w && w.set) {
+            w.set("disabled", true);
+          }
+        });
+        // also disable any plain inputs/buttons rendered by connector templates
+        query("input, select, textarea, button", this.formNode).forEach(function(node){
+          node.disabled = true;
+        });
       },
       
       initIsPublic: function() {
         // default: private; when ownership is not enforced everything is public (checkbox locked)
         this.isPublicCheck.set("checked", !!(this.data && this.data.isPublic));
+        if (this.readOnly) {
+          this.isPublicCheck.set("disabled", true);
+        }
         OwnershipREST.isEnforced().then(lang.hitch(this,function(enforced){
           if (!enforced) {
             this.isPublicCheck.set("checked", true);
@@ -90,6 +110,7 @@ define(["dojo/_base/declare",
             this.formWidget.setValues(this.data.brokerDefinition);
             this.formWidget.setValues(this.data.brokerDefinition.properties);
             this.rendHandler.init(this.data.brokerDefinition.properties);
+            this.applyReadOnly();
           }),100);
         }
         if (response.length>0) {
@@ -132,6 +153,7 @@ define(["dojo/_base/declare",
           alert("hello");
       },
       _onSubmit: function() {
+        if (this.readOnly) return;
         if (this.formWidget.validate()) {
           var values = this.formWidget.getValues();
           var brokerDefinition = {

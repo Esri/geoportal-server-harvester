@@ -193,8 +193,9 @@ public class TaskController {
 
     private TaskResponse toResponse(UUID id, TaskDefinition taskDefinition, Map<UUID, OwnershipService.Meta> metas) {
         TaskResponse response = new TaskResponse(id, taskDefinition);
-        OwnershipService.Meta meta = ownership.effective(metas != null ? metas.get(id) : ownership.readMeta(OwnershipService.Kind.TASK, id));
-        return response.withOwnership(meta.getOwner(), meta.isPublic());
+        OwnershipService.Meta stored = metas != null ? metas.get(id) : ownership.readMeta(OwnershipService.Kind.TASK, id);
+        OwnershipService.Meta meta = ownership.effective(stored);
+        return response.withOwnership(meta.getOwner(), meta.isPublic()).withCanModify(ownership.canModify(stored));
     }
 
     /**

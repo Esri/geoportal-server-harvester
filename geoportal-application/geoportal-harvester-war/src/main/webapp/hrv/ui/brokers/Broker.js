@@ -51,12 +51,23 @@ define(["dojo/_base/declare",
       },
     
       postCreate: function(){
+        // User/Publisher: public brokers of others can only be viewed
+        if (!this.isModifiable()) {
+          this.editNode.innerHTML = this.i18n.brokers.view;
+          this.removeNode.style.display = "none";
+        }
+      },
+      
+      isModifiable: function() {
+        return this.data.canModify !== false;
       },
       
       _onEdit: function() {
+        var readOnly = !this.isModifiable();
         var brokerEditorPane = new BrokerEditorPane({
           category: this.category==="INBOUND"? "inbound": this.category==="OUTBOUND"? "outbound": null,
-          data: this.data
+          data: this.data,
+          readOnly: readOnly
         });
         
         // create editor dialog box
@@ -73,6 +84,7 @@ define(["dojo/_base/declare",
         
         // listen to "submit" button click
         this.own(on(brokerEditorPane,"submit",lang.hitch(this, function(evt){
+            if (readOnly) return;
             var brokerDefinition = evt.brokerDefinition;
             var brokerDefinitionProp = evt.brokerDefinition.properties;
             var portalUrl = brokerDefinitionProp["agp-host-url"] ;            
@@ -121,6 +133,7 @@ define(["dojo/_base/declare",
       },
       
       _onRemove: function() {
+        if (!this.isModifiable()) return;
         var dlg = new ConfirmDialog({
           title: this.i18n.brokers.removeDialog.title,
           content: string.substitute(this.i18n.brokers.removeDialog.content,{title: this.data.brokerDefinition.label}),
