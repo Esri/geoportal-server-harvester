@@ -78,7 +78,7 @@ define([
     postCreate: function () {
       domAttr.set(this.exportNode, "href", TasksREST.export(this.data.uuid));
       // User/Publisher: on public tasks of others only Run, Export and History are available
-      if (!this.canModify()) {
+      if (!this.isModifiable()) {
         domStyle.set(this.scheduleNode, "display", "none");
         domStyle.set(this.renameNode, "display", "none");
         domStyle.set(this.removeNode, "display", "none");
@@ -119,12 +119,12 @@ define([
       domStyle.set(this.runningNode, "display", show ? "inline" : "none");
     },
 
-    canModify: function () {
+    isModifiable: function () {
       return this.data.canModify !== false;
     },
 
     _onRemove: function () {
-      if (!this.canModify()) return;
+      if (!this.isModifiable()) return;
       var dlg = new ConfirmDialog({
         title: this.i18n.tasks.removeDialog.title,
         content: string.substitute(this.i18n.tasks.removeDialog.content, {
@@ -185,7 +185,7 @@ define([
     },
 
     _onSchedule: function (evt) {
-      if (!this.canModify()) return;
+      if (!this.isModifiable()) return;
       TasksREST.triggers(this.data.uuid).then(
         lang.hitch(this, function (triggers) {
           var close = function () {
@@ -275,7 +275,7 @@ define([
     },
 
     _onRename: function (evt) {
-      if (!this.canModify()) return;
+      if (!this.isModifiable()) return;
       var taskRenamePane = new TaskRenamePane(this.data);
 
       // create editor dialog box
