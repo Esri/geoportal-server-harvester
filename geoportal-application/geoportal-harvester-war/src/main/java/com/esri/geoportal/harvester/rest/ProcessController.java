@@ -18,6 +18,7 @@ package com.esri.geoportal.harvester.rest;
 import static com.esri.geoportal.commons.utils.CrlfUtils.formatForLog;
 import com.esri.geoportal.harvester.api.ProcessInstance;
 import com.esri.geoportal.harvester.api.defs.UITemplate;
+import com.esri.geoportal.harvester.beans.OwnershipService;
 import com.esri.geoportal.harvester.support.ProcessResponse;
 import com.esri.geoportal.harvester.api.ex.DataProcessorException;
 import com.esri.geoportal.harvester.engine.managers.History;
@@ -67,6 +68,19 @@ public class ProcessController {
   
   @Autowired
   private Engine engine;
+  
+  @Autowired
+  private OwnershipService ownership;
+  
+  /**
+   * Checks if the current user can stop (abort) processes. Processes are visible
+   * to everybody, but only Admin can stop them. When security is not applied
+   * (no authenticated user) everything is allowed.
+   * @return <code>true</code> if allowed
+   */
+  private boolean canAbort() {
+    return ownership.currentUser() == null || ownership.isAdmin();
+  }
   
   /**
    * List all processes.
@@ -125,7 +139,7 @@ public class ProcessController {
         }
       }
       
-      return new ResponseEntity<>(process!=null? new ProcessStatisticsResponse(processId, process.getTask().getTaskDefinition(), process.getStatus(), statistics): null,HttpStatus.OK);
+      return new ResponseEntity<>(process!=null? new ProcessStatisticsResponse(processId, process.getTask().getTaskDefinition(), process.getStatus(), statistics).withCanAbort(canAbort()): null,HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(formatForLog("Error getting process info: %s", processId), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -186,6 +200,9 @@ public class ProcessController {
   public ResponseEntity<ProcessResponse> abortProcess(@PathVariable UUID processId) {
     try {
       LOG.debug(formatForLog("DELETE /rest/harvester/processes/%s", processId));
+      if (!canAbort()) {
+        return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+      }
       ProcessInstance process = engine.getProcessesService().getProcess(processId);
       if (process!=null) {
         try {
@@ -240,6 +257,7 @@ public class ProcessController {
    * @return array of filtered processes
    */
   private ProcessStatisticsResponse[] filterProcesses(Predicate<? super Map.Entry<UUID, ProcessInstance>> predicate) throws DataProcessorException {
+    final boolean abortAllowed = canAbort();
     return engine.getProcessesService().selectProcesses(predicate).stream()
             .map(e->{ 
               Statistics statistics = null;
@@ -263,7 +281,7 @@ public class ProcessController {
               return new ProcessStatisticsResponse(
                     e.getKey(),
                     e.getValue().getTask().getTaskDefinition(), 
-                    e.getValue().getStatus(), statistics); 
+                    e.getValue().getStatus(), statistics).withCanAbort(abortAllowed); 
             })
             .collect(Collectors.toList()).toArray(new ProcessStatisticsResponse[0]);
   }
