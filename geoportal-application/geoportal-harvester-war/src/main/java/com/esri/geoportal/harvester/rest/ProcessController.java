@@ -73,13 +73,27 @@ public class ProcessController {
   private OwnershipService ownership;
   
   /**
-   * Checks if the current user can stop (abort) processes. Processes are visible
-   * to everybody, but only Admin can stop them. When security is not applied
-   * (no authenticated user) everything is allowed.
+   * Checks if the current user can stop (abort) the given process. Processes are
+   * visible to everybody, but only Admin or the owner of the process' task can
+   * stop them. When security is not applied (no authenticated user) everything is allowed.
+   * @param process process (may be <code>null</code>)
    * @return <code>true</code> if allowed
    */
-  private boolean canAbort() {
-    return ownership.currentUser() == null || ownership.isAdmin();
+  private boolean canAbort(ProcessInstance process) {
+    if (ownership.currentUser() == null || ownership.isAdmin()) {
+      return true;
+    }
+    UUID taskId = taskIdOf(process);
+    return taskId != null && ownership.isOwner(OwnershipService.Kind.TASK, taskId);
+  }
+
+  private static UUID taskIdOf(ProcessInstance process) {
+    try {
+      String ref = process != null && process.getTask() != null ? process.getTask().getRef() : null;
+      return ref != null && !ref.isBlank() ? UUID.fromString(ref) : null;
+    } catch (IllegalArgumentException ex) {
+      return null;
+    }
   }
   
   /**
@@ -139,7 +153,7 @@ public class ProcessController {
         }
       }
       
-      return new ResponseEntity<>(process!=null? new ProcessStatisticsResponse(processId, process.getTask().getTaskDefinition(), process.getStatus(), statistics).withCanAbort(canAbort()): null,HttpStatus.OK);
+      return new ResponseEntity<>(process!=null? new ProcessStatisticsResponse(processId, process.getTask().getTaskDefinition(), process.getStatus(), statistics).withCanAbort(canAbort(process)): null,HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(formatForLog("Error getting process info: %s", processId), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -200,10 +214,10 @@ public class ProcessController {
   public ResponseEntity<ProcessResponse> abortProcess(@PathVariable UUID processId) {
     try {
       LOG.debug(formatForLog("DELETE /rest/harvester/processes/%s", processId));
-      if (!canAbort()) {
+      ProcessInstance process = engine.getProcessesService().getProcess(processId);
+      if (!canAbort(process)) {
         return new ResponseEntity<>(HttpStatus.FORBIDDEN);
       }
-      ProcessInstance process = engine.getProcessesService().getProcess(processId);
       if (process!=null) {
         try {
           process.abort();
@@ -257,7 +271,6 @@ public class ProcessController {
    * @return array of filtered processes
    */
   private ProcessStatisticsResponse[] filterProcesses(Predicate<? super Map.Entry<UUID, ProcessInstance>> predicate) throws DataProcessorException {
-    final boolean abortAllowed = canAbort();
     return engine.getProcessesService().selectProcesses(predicate).stream()
             .map(e->{ 
               Statistics statistics = null;
@@ -281,7 +294,7 @@ public class ProcessController {
               return new ProcessStatisticsResponse(
                     e.getKey(),
                     e.getValue().getTask().getTaskDefinition(), 
-                    e.getValue().getStatus(), statistics).withCanAbort(abortAllowed); 
+                    e.getValue().getStatus(), statistics).withCanAbort(canAbort(e.getValue())); 
             })
             .collect(Collectors.toList()).toArray(new ProcessStatisticsResponse[0]);
   }

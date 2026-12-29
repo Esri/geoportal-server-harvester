@@ -191,6 +191,21 @@ public class OwnershipService {
   }
 
   /**
+   * Checks if the current user is the recorded owner of the object (regardless of
+   * enforcement mode and admin role).
+   * @param kind kind
+   * @param id id (may be <code>null</code>)
+   * @return <code>true</code> if the current user is the owner
+   */
+  public boolean isOwner(Kind kind, UUID id) {
+    if (id == null || currentUser() == null) {
+      return false;
+    }
+    Meta meta = readMeta(kind, id);
+    return meta != null && isOwner(meta);
+  }
+
+  /**
    * Allows read access to a task by task id given as text. Unknown tasks/ids are allowed.
    * @param taskId task id (may be <code>null</code>)
    * @return <code>true</code> if allowed
