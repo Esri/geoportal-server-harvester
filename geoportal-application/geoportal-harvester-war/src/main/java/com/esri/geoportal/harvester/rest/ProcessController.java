@@ -17,6 +17,9 @@ package com.esri.geoportal.harvester.rest;
 
 import static com.esri.geoportal.commons.utils.CrlfUtils.formatForLog;
 import com.esri.geoportal.harvester.api.ProcessInstance;
+import com.esri.geoportal.harvester.api.defs.EntityDefinition;
+import com.esri.geoportal.harvester.api.defs.LinkDefinition;
+import com.esri.geoportal.harvester.api.defs.TaskDefinition;
 import com.esri.geoportal.harvester.api.defs.UITemplate;
 import com.esri.geoportal.harvester.beans.OwnershipService;
 import com.esri.geoportal.harvester.support.ProcessResponse;
@@ -74,7 +77,7 @@ public class ProcessController {
   
   /**
    * Checks if the current user can stop (abort) the given process. Processes are
-   * visible to users who can read the task (see {@link #canRead}), but only Admin, the owner of the process' task or the user
+   * visible as described in {@link #canRead}, but only Admin, the owner of the process' task or the user
    * who started the process (e.g. a public task run by another user) can stop them.
    * When security is not applied (no authenticated user) everything is allowed.
    * @param processId process id
@@ -104,14 +107,15 @@ public class ProcessController {
   /**
    * Checks if the current user can see the given process (its task definition and
    * statistics). Allowed for: no security / ownership not enforced, Admin, the user who
-   * started the process, or anyone who can read the process' task (owner or public task).
-   * Processes of unknown/deleted tasks or ad-hoc processes (no stored task) are visible
-   * only to Admin and the starter.
+   * started the process, the owner of the process' task, or anyone when every broker
+   * used by the task (source and all destinations) is public. A public task alone does
+   * not make other users' processes visible.
    * @param processId process id
    * @param process process (may be <code>null</code>)
+   * @param brokerMetas preloaded broker ownership metadata (<code>null</code> to read on demand)
    * @return <code>true</code> if allowed
    */
-  private boolean canRead(UUID processId, ProcessInstance process) {
+  private boolean canRead(UUID processId, ProcessInstance process, Map<UUID, OwnershipService.Meta> brokerMetas) {
     if (!ownership.isEnforced() || ownership.isAdmin()) {
       return true;
     }
@@ -119,11 +123,50 @@ public class ProcessController {
       return true;
     }
     UUID taskId = taskIdOf(process);
-    if (taskId == null) {
+    if (taskId != null && ownership.isOwner(OwnershipService.Kind.TASK, taskId)) {
+      return true;
+    }
+    TaskDefinition taskDefinition = process != null && process.getTask() != null ? process.getTask().getTaskDefinition() : null;
+    return taskDefinition != null && usesOnlyPublicBrokers(taskDefinition, brokerMetas);
+  }
+
+  private boolean canRead(UUID processId, ProcessInstance process) {
+    return canRead(processId, process, null);
+  }
+
+  private boolean usesOnlyPublicBrokers(TaskDefinition taskDefinition, Map<UUID, OwnershipService.Meta> brokerMetas) {
+    if (!isPublicBroker(taskDefinition.getSource(), brokerMetas)) {
       return false;
     }
-    OwnershipService.Meta meta = ownership.readMeta(OwnershipService.Kind.TASK, taskId);
-    return meta != null && ownership.canRead(meta);
+    List<LinkDefinition> destinations = taskDefinition.getDestinations();
+    return destinations != null && !destinations.isEmpty()
+            && destinations.stream().allMatch(link -> isPublicLink(link, brokerMetas));
+  }
+
+  private boolean isPublicLink(LinkDefinition link, Map<UUID, OwnershipService.Meta> brokerMetas) {
+    return link != null
+            && isPublicBroker(link.getAction(), brokerMetas)
+            && (link.getDrains() == null || link.getDrains().stream().allMatch(drain -> isPublicLink(drain, brokerMetas)));
+  }
+
+  /**
+   * Checks if the entity refers to a stored, public broker. Inline (unreferenced) or
+   * unknown brokers are not considered public.
+   */
+  private boolean isPublicBroker(EntityDefinition def, Map<UUID, OwnershipService.Meta> brokerMetas) {
+    if (def == null || def.getRef() == null || def.getRef().isBlank()) {
+      return false;
+    }
+    UUID brokerId;
+    try {
+      brokerId = UUID.fromString(def.getRef());
+    } catch (IllegalArgumentException ex) {
+      return false;
+    }
+    OwnershipService.Meta meta = brokerMetas != null
+            ? brokerMetas.get(brokerId)
+            : ownership.readMeta(OwnershipService.Kind.BROKER, brokerId);
+    return meta != null && meta.isPublic();
   }
   
   /**
