@@ -88,7 +88,7 @@ public final class ProcessStatisticsResponse {
   }
 
   /**
-   * Checks if current user can stop (abort) the process (Admin or owner of the task).
+   * Checks if current user can stop (abort) the process (Admin, owner of the task or user who started the process).
    * @return <code>true</code> if allowed
    */
   public boolean getCanAbort() {

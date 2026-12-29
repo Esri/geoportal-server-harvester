@@ -157,7 +157,7 @@ define(["dojo/_base/declare",
         }
       },
       
-      // processes are visible to everybody, but only Admin or the task owner can stop them
+      // processes are visible to users who can read the task (or started the process); only Admin, the task owner or the user who started the process can stop them
       // NOTE: must not be named "canAbort": dijit mixes constructor params (incl. the
       // boolean "canAbort" from REST) into the widget, which would overwrite the method
       isAbortable: function() {

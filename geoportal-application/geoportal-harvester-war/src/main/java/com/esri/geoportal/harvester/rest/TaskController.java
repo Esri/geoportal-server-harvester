@@ -610,6 +610,7 @@ public class TaskController {
             iteratorContext.setLastHarvest(incremental && lastEvent != null ? lastEvent.getStartTimestamp() : null);
 
             ProcessReference ref = engine.getExecutionService().execute(taskDefinition, iteratorContext);
+            ownership.registerProcessStarter(ref.getProcessId());
             ref.getProcess().addListener(new HistoryManagerAdaptor(taskId, ref, historyManager));
             ref.getProcess().init();
             ref.getProcess().begin();
@@ -656,6 +657,7 @@ public class TaskController {
                 return forbidden();
             }
             ProcessReference ref = engine.getExecutionService().execute(taskDefinition, new SimpleIteratorContext());
+            ownership.registerProcessStarter(ref.getProcessId());
             ref.getProcess().init();
             ref.getProcess().begin();
             return new ResponseEntity<>(new ProcessResponse(

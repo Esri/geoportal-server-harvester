@@ -74,13 +74,18 @@ public class ProcessController {
   
   /**
    * Checks if the current user can stop (abort) the given process. Processes are
-   * visible to everybody, but only Admin or the owner of the process' task can
-   * stop them. When security is not applied (no authenticated user) everything is allowed.
+   * visible to users who can read the task (see {@link #canRead}), but only Admin, the owner of the process' task or the user
+   * who started the process (e.g. a public task run by another user) can stop them.
+   * When security is not applied (no authenticated user) everything is allowed.
+   * @param processId process id
    * @param process process (may be <code>null</code>)
    * @return <code>true</code> if allowed
    */
-  private boolean canAbort(ProcessInstance process) {
+  private boolean canAbort(UUID processId, ProcessInstance process) {
     if (ownership.currentUser() == null || ownership.isAdmin()) {
+      return true;
+    }
+    if (ownership.isProcessStarter(processId)) {
       return true;
     }
     UUID taskId = taskIdOf(process);
@@ -94,6 +99,31 @@ public class ProcessController {
     } catch (IllegalArgumentException ex) {
       return null;
     }
+  }
+
+  /**
+   * Checks if the current user can see the given process (its task definition and
+   * statistics). Allowed for: no security / ownership not enforced, Admin, the user who
+   * started the process, or anyone who can read the process' task (owner or public task).
+   * Processes of unknown/deleted tasks or ad-hoc processes (no stored task) are visible
+   * only to Admin and the starter.
+   * @param processId process id
+   * @param process process (may be <code>null</code>)
+   * @return <code>true</code> if allowed
+   */
+  private boolean canRead(UUID processId, ProcessInstance process) {
+    if (!ownership.isEnforced() || ownership.isAdmin()) {
+      return true;
+    }
+    if (ownership.isProcessStarter(processId)) {
+      return true;
+    }
+    UUID taskId = taskIdOf(process);
+    if (taskId == null) {
+      return false;
+    }
+    OwnershipService.Meta meta = ownership.readMeta(OwnershipService.Kind.TASK, taskId);
+    return meta != null && ownership.canRead(meta);
   }
   
   /**
@@ -113,7 +143,7 @@ public class ProcessController {
   public ResponseEntity<ProcessStatisticsResponse[]> listAllProcesses() {
     try {
       LOG.debug(String.format("GET /rest/harvester/processes"));
-      return new ResponseEntity<>(filterProcesses(e->true),HttpStatus.OK);
+      return new ResponseEntity<>(filterProcesses(e->canRead(e.getKey(), e.getValue())),HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(String.format("Error listing all processes"), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -136,12 +166,20 @@ public class ProcessController {
     try {
       LOG.debug(formatForLog("GET /rest/harvester/processes/%s", processId));
       ProcessInstance process = engine.getProcessesService().getProcess(processId);
+      if (process == null) {
+        return new ResponseEntity<>(null, HttpStatus.OK);
+      }
+      // authorize before loading statistics/history or returning the task definition
+      if (!canRead(processId, process)) {
+        return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+      }
       Statistics statistics = engine.getProcessesService().getStatistics(processId);
       
-      if (statistics==null) {
+      UUID taskId = taskIdOf(process);
+      if (statistics==null && taskId!=null) {
         // If statistics is null that mean the proces has completed (no longer in the memory).
         // Obtain statistics from the history.
-        History history = engine.getTasksService().getHistory(UUID.fromString(process.getTask().getRef()));
+        History history = engine.getTasksService().getHistory(taskId);
         if (history!=null) {
           for (Event evt: history) {
             if (evt.getUuid().equals(processId)) {
@@ -153,7 +191,7 @@ public class ProcessController {
         }
       }
       
-      return new ResponseEntity<>(process!=null? new ProcessStatisticsResponse(processId, process.getTask().getTaskDefinition(), process.getStatus(), statistics).withCanAbort(canAbort(process)): null,HttpStatus.OK);
+      return new ResponseEntity<>(new ProcessStatisticsResponse(processId, process.getTask().getTaskDefinition(), process.getStatus(), statistics).withCanAbort(canAbort(processId, process)),HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(formatForLog("Error getting process info: %s", processId), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -215,7 +253,7 @@ public class ProcessController {
     try {
       LOG.debug(formatForLog("DELETE /rest/harvester/processes/%s", processId));
       ProcessInstance process = engine.getProcessesService().getProcess(processId);
-      if (!canAbort(process)) {
+      if (!canAbort(processId, process)) {
         return new ResponseEntity<>(HttpStatus.FORBIDDEN);
       }
       if (process!=null) {
@@ -253,12 +291,16 @@ public class ProcessController {
     try {
       LOG.debug(String.format("DELETE /rest/harvester/processes"));
       List<Map.Entry<UUID, ProcessInstance>> completed = engine.getProcessesService().removeCompleted();
-      return new ResponseEntity<>(completed.stream()
+      // only report purged processes the caller is allowed to read (check before forgetting the starter)
+      ProcessResponse[] visible = completed.stream()
+              .filter(e->canRead(e.getKey(), e.getValue()))
               .map(e->new ProcessResponse(
                       e.getKey(),
                       e.getValue().getTask().getTaskDefinition(), 
                       e.getValue().getStatus()))
-              .collect(Collectors.toList()).toArray(new ProcessResponse[0]), HttpStatus.OK);
+              .collect(Collectors.toList()).toArray(new ProcessResponse[0]);
+      completed.forEach(e -> ownership.unregisterProcessStarter(e.getKey()));
+      return new ResponseEntity<>(visible, HttpStatus.OK);
     } catch (DataProcessorException ex) {
       LOG.error(String.format("Error purging processes"), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -276,8 +318,8 @@ public class ProcessController {
               Statistics statistics = null;
               try {
                 statistics = engine.getProcessesService().getStatistics(e.getKey());
-                if (statistics==null) {
-                  History history = engine.getTasksService().getHistory(UUID.fromString(e.getValue().getTask().getRef()));
+                if (statistics==null && taskIdOf(e.getValue())!=null) {
+                  History history = engine.getTasksService().getHistory(taskIdOf(e.getValue()));
                   if (history!=null) {
                     for (Event evt: history) {
                       if (evt.getUuid().equals( e.getKey())) {
@@ -294,7 +336,7 @@ public class ProcessController {
               return new ProcessStatisticsResponse(
                     e.getKey(),
                     e.getValue().getTask().getTaskDefinition(), 
-                    e.getValue().getStatus(), statistics).withCanAbort(canAbort(e.getValue())); 
+                    e.getValue().getStatus(), statistics).withCanAbort(canAbort(e.getKey(), e.getValue())); 
             })
             .collect(Collectors.toList()).toArray(new ProcessStatisticsResponse[0]);
   }

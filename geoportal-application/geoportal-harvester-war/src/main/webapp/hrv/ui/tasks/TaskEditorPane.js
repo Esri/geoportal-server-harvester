@@ -164,6 +164,18 @@ define(["dojo/_base/declare",
         var label = domConstruct.create("label",{"for": output.uuid, class: "h-task-editor-output-label", innerHTML: output.brokerDefinition.label},div);
       },
       
+      /**
+       * Finds the output checkbox representing the link's top-level action (or null when the
+       * link is not representable in this editor, e.g. a filter/transformer chain or a broker
+       * not listed for the current user).
+       */
+      findCheckForLink: function(link) {
+        if (!link || !link.action) return null;
+        return array.filter(this.checks, lang.hitch(this, function(check){
+          return this.matchesBroker(link.action, {uuid: check.value, brokerDefinition: check.brokerDefinition});
+        }))[0] || null;
+      },
+      
       _onSubmit: function() {
         var original = this.task && this.task.taskDefinition;
         // when editing keep all other task properties (keywords, incremental, ignoreRobotsTxt, processor, ref, ...)
@@ -177,15 +189,39 @@ define(["dojo/_base/declare",
             taskDefinition.source = radio.brokerDefinition;
           }
         }));
-        array.forEach(this.checks,lang.hitch(this,function(checks){
-          if (checks.checked) {
-            // keep existing link (with its drains) when the destination was already part of the task
-            var existing = original && original.destinations? array.filter(original.destinations, lang.hitch(this, function(link){
-              return link && this.matchesBroker(link.action, {uuid: checks.value, brokerDefinition: checks.brokerDefinition});
-            }))[0]: null;
-            taskDefinition.destinations.push(existing? lang.clone(existing): {action: checks.brokerDefinition});
+        // editing: keep the original source when it is not representable here (e.g. not listed for this user)
+        if (!taskDefinition.source && original && original.source) {
+          var sourceListed = array.some(this.radios, lang.hitch(this, function(radio){
+            return this.matchesBroker(original.source, {uuid: radio.value, brokerDefinition: radio.brokerDefinition});
+          }));
+          if (!sourceListed) {
+            taskDefinition.source = lang.clone(original.source);
+          }
+        }
+        
+        // 1) walk the original destination graph in order:
+        //    - links represented by an output checkbox are kept (unchanged, with drains) only if still checked
+        //    - links NOT represented in this editor (filter/transformer chains, unlisted brokers) are preserved unchanged
+        var usedChecks = [];
+        if (original && original.destinations) {
+          array.forEach(original.destinations, lang.hitch(this, function(link){
+            if (!link) return;
+            var check = this.findCheckForLink(link);
+            if (!check) {
+              taskDefinition.destinations.push(lang.clone(link));
+            } else if (check.checked) {
+              taskDefinition.destinations.push(lang.clone(link));
+              usedChecks.push(check);
+            }
+          }));
+        }
+        // 2) add newly checked output brokers
+        array.forEach(this.checks, lang.hitch(this, function(check){
+          if (check.checked && array.indexOf(usedChecks, check) < 0) {
+            taskDefinition.destinations.push({action: check.brokerDefinition});
           }
         }));
+        
         if (!taskDefinition.source) {
           topic.publish("msg", new Error(this.i18n.tasks.errors.noInput));
           return;

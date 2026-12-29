@@ -206,6 +206,43 @@ public class OwnershipService {
   }
 
   /**
+   * Users who started processes (process id to user name). Processes live in memory
+   * only, so in-memory tracking is sufficient.
+   */
+  private final Map<UUID, String> processStarters = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /**
+   * Records the current user as the starter of the process (no-op if not authenticated).
+   * @param processId process id
+   */
+  public void registerProcessStarter(UUID processId) {
+    String user = currentUser();
+    if (processId != null && user != null) {
+      processStarters.put(processId, user);
+    }
+  }
+
+  /**
+   * Checks if the current user started the process.
+   * @param processId process id
+   * @return <code>true</code> if the current user started the process
+   */
+  public boolean isProcessStarter(UUID processId) {
+    String user = currentUser();
+    return processId != null && user != null && user.equals(processStarters.get(processId));
+  }
+
+  /**
+   * Forgets the starter of the process (when the process is purged).
+   * @param processId process id
+   */
+  public void unregisterProcessStarter(UUID processId) {
+    if (processId != null) {
+      processStarters.remove(processId);
+    }
+  }
+
+  /**
    * Allows read access to a task by task id given as text. Unknown tasks/ids are allowed.
    * @param taskId task id (may be <code>null</code>)
    * @return <code>true</code> if allowed
