@@ -4,14 +4,14 @@ define(["dojo/request/xhr",
   function(xhr, Deferred){
     return {
       /**
-       * Resolves to true if object ownership is enforced. Any failure (endpoint
-       * not available, security not applied) resolves to false: everything is public.
+       * Resolves to true unless the server explicitly disables ownership.
+       * Failures preserve the editors' current or private visibility selection.
        */
       isEnforced: function() {
         var def = new Deferred();
         xhr("rest/harvester/security/ownership-config", {handleAs: "json"}).then(
-          function(response) { def.resolve(!!(response && response.enforced)); },
-          function() { def.resolve(false); }
+          function(response) { def.resolve(!(response && response.enforced === false)); },
+          function() { def.resolve(true); }
         );
         return def.promise;
       }
