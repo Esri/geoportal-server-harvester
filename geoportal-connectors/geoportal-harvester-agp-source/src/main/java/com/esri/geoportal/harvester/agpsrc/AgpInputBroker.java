@@ -261,7 +261,7 @@ import org.apache.http.impl.client.LaxRedirectStrategy;
 
         if (definition.getEmitXml()) {
             String orgMeta = null;
-            if (Arrays.stream(itemEntry.typeKeywords).anyMatch((String a) -> a.equalsIgnoreCase("metadata")) && (orgMeta = client.readItemMetadata(itemEntry.id, AgpClient.MetadataFormat.DEFAULT, generateToken(1))) != null) {
+            if (Arrays.stream(itemEntry.typeKeywords).anyMatch((String a) -> a.equalsIgnoreCase("metadata")) && (orgMeta = client.readItemMetadata(itemEntry.id, definition.getMetaFormat(), generateToken(1))) != null) {
                 // explicit metadata found
                 ref.addContext(MimeType.APPLICATION_XML, orgMeta.getBytes("UTF-8"));
             } else {
