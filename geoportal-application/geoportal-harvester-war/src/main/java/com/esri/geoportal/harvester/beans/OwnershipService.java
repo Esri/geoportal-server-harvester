@@ -307,7 +307,7 @@ public class OwnershipService {
       st.setString(2, id.toString());
       st.executeUpdate();
     } catch (SQLException ex) {
-      LOG.warn("Error updating visibility", ex);
+      throw new IllegalStateException("Error updating visibility", ex);
     }
   }
 
