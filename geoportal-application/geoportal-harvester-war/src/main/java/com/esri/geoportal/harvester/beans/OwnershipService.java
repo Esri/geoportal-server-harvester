@@ -252,6 +252,78 @@ public class OwnershipService {
   }
 
   /**
+   * Records the current user as the creator of the trigger (persisted in TRIGGERS.ownerName,
+   * so it survives restarts and is removed together with the trigger row).
+   * @param triggerId trigger id
+   */
+  public void registerTriggerCreator(UUID triggerId) {
+    String user = currentUser();
+    if (triggerId == null || user == null) {
+      return;
+    }
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("UPDATE TRIGGERS SET ownerName = ? WHERE id = ?")) {
+      st.setString(1, user);
+      st.setString(2, triggerId.toString());
+      st.executeUpdate();
+    } catch (SQLException ex) {
+      LOG.warn("Error storing trigger creator", ex);
+    }
+  }
+
+  /**
+   * Checks if the current user created the trigger.
+   * @param triggerId trigger id
+   * @return <code>true</code> if the current user created the trigger
+   */
+  public boolean isTriggerCreator(UUID triggerId) {
+    String user = currentUser();
+    if (triggerId == null || user == null) {
+      return false;
+    }
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("SELECT ownerName FROM TRIGGERS WHERE id = ?")) {
+      st.setString(1, triggerId.toString());
+      try (ResultSet rs = st.executeQuery()) {
+        return rs.next() && user.equals(rs.getString(1));
+      }
+    } catch (SQLException ex) {
+      LOG.warn("Error reading trigger creator", ex);
+      return false;
+    }
+  }
+
+  /**
+   * Allows read access to the trigger: triggers of stored tasks follow task read access,
+   * inline triggers (no stored task) are visible to Admin and their creator.
+   * @param triggerId trigger id
+   * @param taskId task id (may be <code>null</code> for inline triggers)
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsReadTrigger(UUID triggerId, UUID taskId) {
+    if (taskId != null) {
+      return allowsRead(Kind.TASK, taskId);
+    }
+    return !isEnforced() || isAdmin() || isTriggerCreator(triggerId);
+  }
+
+  /**
+   * Allows deactivation of the trigger: triggers of stored tasks follow task modify access,
+   * inline triggers (no stored task) may be deactivated by Admin and their creator.
+   * @param triggerId trigger id
+   * @param taskId task id (may be <code>null</code> for inline triggers)
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsModifyTrigger(UUID triggerId, UUID taskId) {
+    if (taskId != null) {
+      return allowsModify(Kind.TASK, taskId);
+    }
+    return !isEnforced() || isAdmin() || isTriggerCreator(triggerId);
+  }
+
+  /**
    * Allows read access to the task owning the event.
    * @param eventId event id
    * @return <code>true</code> if allowed

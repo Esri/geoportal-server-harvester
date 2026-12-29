@@ -307,8 +307,12 @@ public class TaskController {
     public ResponseEntity<ProcessResponse[]> getTaskProcesses(@Parameter(description = "task id") @PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("GET /rest/harvester/tasks/%s/processes", taskId));
-            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
-                return forbidden();
+            // the task must exist and be readable (deleted/unknown tasks: Admin only when ownership is enforced)
+            if (ownership.isEnforced() && !ownership.isAdmin()) {
+                OwnershipService.Meta meta = ownership.readMeta(OwnershipService.Kind.TASK, taskId);
+                if (meta == null || !ownership.canRead(meta)) {
+                    return forbidden();
+                }
             }
 
             ProcessResponse[] processes = engine.getProcessesService().selectProcesses(e
@@ -730,6 +734,7 @@ public class TaskController {
             iteratorContext.setLastHarvest(incremental && lastEvent != null ? lastEvent.getStartTimestamp() : null);
 
             TriggerReference trigRef = engine.getTriggersService().schedule(taskId, triggerInstanceDefinition, iteratorContext);
+            ownership.registerTriggerCreator(trigRef.getUuid());
             return new ResponseEntity<>(new TriggerResponse(trigRef.getUuid(), taskId, trigRef.getTriggerDefinition()), HttpStatus.OK);
         } catch (InvalidDefinitionException ex) {
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -785,6 +790,8 @@ public class TaskController {
                 return forbidden();
             }
             TriggerReference trigRef = engine.getTriggersService().schedule(null, trigDef, new SimpleIteratorContext());
+            // inline schedule has no stored task: persist the creator so they can list/deactivate it
+            ownership.registerTriggerCreator(trigRef.getUuid());
             return new ResponseEntity<>(new TriggerResponse(trigRef.getUuid(), null, trigRef.getTriggerDefinition()), HttpStatus.OK);
         } catch (InvalidDefinitionException ex) {
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);

@@ -54,8 +54,12 @@ public class TriggerManagerBean implements TriggerManager {
   public void init() {
     try (
             Connection connection = dataSource.getConnection();
-            PreparedStatement st = connection.prepareStatement("CREATE TABLE IF NOT EXISTS TRIGGERS ( id varchar(38) PRIMARY KEY, definition varchar(8192) NOT NULL)");) {
+            PreparedStatement st = connection.prepareStatement("CREATE TABLE IF NOT EXISTS TRIGGERS ( id varchar(38) PRIMARY KEY, definition varchar(8192) NOT NULL, ownerName varchar(256) NULL)");) {
       st.execute();
+      // migrate legacy tables: creator of the trigger (used for inline schedules without a stored task)
+      try (PreparedStatement mst = connection.prepareStatement("ALTER TABLE TRIGGERS ADD COLUMN IF NOT EXISTS ownerName varchar(256) NULL")) {
+        mst.execute();
+      }
       LOG.info("TriggerManagerBean initialized.");
     } catch (SQLException ex) {
       LOG.info("Error initializing trigger definition database", ex);

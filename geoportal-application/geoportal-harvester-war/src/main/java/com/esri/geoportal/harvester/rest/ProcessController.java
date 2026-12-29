@@ -290,7 +290,9 @@ public class ProcessController {
   public ResponseEntity<ProcessResponse[]> purge() {
     try {
       LOG.debug(String.format("DELETE /rest/harvester/processes"));
-      List<Map.Entry<UUID, ProcessInstance>> completed = engine.getProcessesService().removeCompleted();
+      // Admin (or no security) purges all completed processes; other users only purge completed
+      // processes they are allowed to manage (own task or started by them). Others' records stay.
+      List<Map.Entry<UUID, ProcessInstance>> completed = engine.getProcessesService().removeCompleted(e -> canAbort(e.getKey(), e.getValue()));
       // only report purged processes the caller is allowed to read (check before forgetting the starter)
       ProcessResponse[] visible = completed.stream()
               .filter(e->canRead(e.getKey(), e.getValue()))

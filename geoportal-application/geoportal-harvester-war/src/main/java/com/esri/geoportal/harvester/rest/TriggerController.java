@@ -101,7 +101,7 @@ public class TriggerController {
   public ResponseEntity<List<TriggerResponse>> listTriggers() {
     LOG.debug(String.format("GET /rest/harvester/triggers"));
     List<TriggerResponse> triggerResponses = engine.getTriggersService().listActivatedTriggers().stream()
-            .filter(t -> ownership.allowsReadTask(t.getTaskId()))
+            .filter(t -> ownership.allowsReadTrigger(t.getUuid(), t.getTaskId()))
             .map(t->new TriggerResponse(t.getUuid(), t.getTaskId(), t.getTriggerDefinition()))
             .collect(Collectors.toList());
     return new ResponseEntity<>(triggerResponses,HttpStatus.OK);
@@ -127,10 +127,8 @@ public class TriggerController {
       if (ownership.isEnforced()) {
         for (TriggerReference t : engine.getTriggersService().listActivatedTriggers()) {
           if (triggerId.equals(t.getUuid())) {
-            boolean allowed = t.getTaskId() == null
-                    ? ownership.isAdmin()
-                    : ownership.allowsModify(OwnershipService.Kind.TASK, t.getTaskId());
-            if (!allowed) {
+            // task schedules: task owner/admin; inline schedules (no stored task): creator/admin
+            if (!ownership.allowsModifyTrigger(t.getUuid(), t.getTaskId())) {
               return new ResponseEntity<>(HttpStatus.FORBIDDEN);
             }
             break;

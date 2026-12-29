@@ -76,4 +76,12 @@ public interface ProcessesService {
    * @throws DataProcessorException if accessing repository fails
    */
   List<Map.Entry<UUID, ProcessInstance>> removeCompleted() throws DataProcessorException;
+
+  /**
+   * Removes completed processes matching the filter.
+   * @param filter additional filter (e.g. processes the caller is allowed to manage)
+   * @return removed processes information
+   * @throws DataProcessorException if accessing repository fails
+   */
+  List<Map.Entry<UUID, ProcessInstance>> removeCompleted(Predicate<? super Map.Entry<UUID, ProcessInstance>> filter) throws DataProcessorException;
 }
