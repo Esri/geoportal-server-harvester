@@ -113,8 +113,7 @@ define(["dojo/_base/declare",
 	  _loadUserName: function() {
 	    var node = this.userNameNode;
 	    // Use the session cookie like all other UI REST calls (no Bearer header).
-	    var parts = window.location.pathname.split('/').filter(Boolean);
-	    var context = parts.length > 0 ? '/' + parts[0] : '';
+	    var context = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/'));
 	    var showLogout = function() {
 	      document.getElementById("btnLogout").style.display = "block";
 	    };
