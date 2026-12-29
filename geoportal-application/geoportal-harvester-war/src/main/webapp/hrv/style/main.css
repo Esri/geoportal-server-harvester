@@ -762,17 +762,6 @@ body {
   text-decoration: underline;
 }
 
-.h-task-edit-link {
-  cursor: pointer;
-  color: #2890ce;
-  line-height: 24px;
-  margin-left: 8px;
-}
-
-.h-task-edit-link:hover {
-  text-decoration: underline;
-}
-
 .h-tasks-content {
   display: flex;
   flex-direction: column;
@@ -806,8 +795,14 @@ body {
 }
 
 .h-task-edit {
-  text-decoration: underline;
   cursor: pointer;
+  color: #2890ce;
+  line-height: 24px;
+  margin-left: 8px;
+}
+
+.h-task-edit:hover {
+  text-decoration: underline;
 }
 
 .h-task-editor {
@@ -915,20 +910,6 @@ body {
   width: 100%;
 }
 
-/* scrollable history events table (header stays visible) */
-.h-history-scroll {
-  display: block !important;
-  max-height: 50vh;
-  overflow: auto;
-  border: 1px solid #e5e5e5;
-}
-
-.h-history-scroll .h-history-header .h-event-prop {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-
 .h-history-failed-title {
   margin: 32px 0px 8px;
   font-size: 16px;
@@ -944,8 +925,6 @@ body {
   flex-direction: column;
   padding: 24px 24px;
   background: #fff;
-  max-height: 40vh;
-  overflow: auto;
 }
 
 .h-history-failed > div {

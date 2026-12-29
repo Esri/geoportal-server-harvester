@@ -583,7 +583,9 @@ public class TaskController {
     public ResponseEntity<ProcessResponse> executeTask(@PathVariable UUID taskId, @RequestParam(required = false) Boolean ignoreRobots, @RequestParam(required = false) Boolean incremental) {
         try {
             LOG.debug(formatForLog("POST /rest/harvester/tasks/%s/execute", taskId));
-            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId)) {
+            // running is allowed on any readable task (own, public or admin); the stored
+            // definition is not modified (ignoreRobots/incremental apply to this run only)
+            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
                 return forbidden();
             }
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
