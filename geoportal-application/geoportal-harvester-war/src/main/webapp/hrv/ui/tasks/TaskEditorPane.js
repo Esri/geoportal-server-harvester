@@ -182,7 +182,11 @@ define(["dojo/_base/declare",
         var taskDefinition = lang.mixin(original? lang.clone(original): {}, {
           name: domAttr.get(this.taskName, "value"),
           source: null,
-          destinations: []
+          destinations: original && original.destinations? array.filter(lang.clone(original.destinations), lang.hitch(this, function(link){
+            return !array.some(this.checks, lang.hitch(this, function(check){
+              return link && this.matchesBroker(link.action, {uuid: check.value, brokerDefinition: check.brokerDefinition});
+            }));
+          })): []
         });
         array.forEach(this.radios,lang.hitch(this,function(radio){
           if (radio.checked) {
