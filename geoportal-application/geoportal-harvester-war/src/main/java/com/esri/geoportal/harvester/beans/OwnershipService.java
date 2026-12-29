@@ -241,7 +241,7 @@ public class OwnershipService {
         }
       }
     } catch (SQLException ex) {
-      LOG.warn("Error reading ownership metadata", ex);
+      throw new IllegalStateException("Error reading ownership metadata", ex);
     }
     return null;
   }
