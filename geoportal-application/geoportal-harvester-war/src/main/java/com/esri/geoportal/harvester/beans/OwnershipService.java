@@ -265,7 +265,7 @@ public class OwnershipService {
         }
       }
     } catch (SQLException ex) {
-      LOG.warn("Error loading ownership metadata", ex);
+      throw new IllegalStateException("Error loading ownership metadata", ex);
     }
     return map;
   }
