@@ -373,6 +373,9 @@ public class OwnershipService {
     if (taskId != null && isOwner(Kind.TASK, taskId)) {
       return true;
     }
+    if (taskId != null && !canRead(readMeta(Kind.TASK, taskId))) {
+      return false;
+    }
     return taskDefinition != null && usesOnlyPublicBrokers(taskDefinition, brokerMetas);
   }
 
