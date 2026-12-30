@@ -168,7 +168,7 @@ public class ProcessControllerTest {
 
       @Override
       public OwnershipService.Meta readMeta(OwnershipService.Kind kind, UUID id) {
-        return kind == OwnershipService.Kind.BROKER ? brokers.get(id) : null;
+        return kind == OwnershipService.Kind.BROKER ? brokers.get(id) : new OwnershipService.Meta("user1", true);
       }
     };
     ProcessController controller = new ProcessController();
