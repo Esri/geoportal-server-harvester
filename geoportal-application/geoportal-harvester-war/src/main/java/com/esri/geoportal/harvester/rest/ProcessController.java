@@ -85,7 +85,7 @@ public class ProcessController {
    * @return <code>true</code> if allowed
    */
   private boolean canAbort(UUID processId, ProcessInstance process) {
-    if (ownership.currentUser() == null || ownership.isAdmin()) {
+    if (!ownership.isEnforced() || ownership.isAdmin()) {
       return true;
     }
     if (ownership.isProcessStarter(processId)) {
