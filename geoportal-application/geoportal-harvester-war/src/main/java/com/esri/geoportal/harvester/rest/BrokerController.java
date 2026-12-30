@@ -253,6 +253,9 @@ public class BrokerController {
         return new ResponseEntity<>(HttpStatus.FORBIDDEN);
       }
       BrokerReference brokerReference = engine.getBrokersService().updateBroker(brokerId, brokerDefinition, LocaleContextHolder.getLocale());
+      if (brokerReference == null) {
+        return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+      }
       engine.getTasksService().updateTaskDefinitions(brokerDefinition);
       if (brokerReference != null && isPublic != null) {
         // owner stays immutable; only visibility can be changed (owner/admin only, checked above)
