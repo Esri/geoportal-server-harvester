@@ -17,8 +17,6 @@ package com.esri.geoportal.harvester.rest;
 
 import static com.esri.geoportal.commons.utils.CrlfUtils.formatForLog;
 import com.esri.geoportal.harvester.api.ProcessInstance;
-import com.esri.geoportal.harvester.api.defs.EntityDefinition;
-import com.esri.geoportal.harvester.api.defs.LinkDefinition;
 import com.esri.geoportal.harvester.api.defs.TaskDefinition;
 import com.esri.geoportal.harvester.api.defs.UITemplate;
 import com.esri.geoportal.harvester.beans.OwnershipService;
@@ -127,46 +125,11 @@ public class ProcessController {
       return true;
     }
     TaskDefinition taskDefinition = process != null && process.getTask() != null ? process.getTask().getTaskDefinition() : null;
-    return taskDefinition != null && usesOnlyPublicBrokers(taskDefinition, brokerMetas);
+    return taskDefinition != null && ownership.usesOnlyPublicBrokers(taskDefinition, brokerMetas);
   }
 
   private boolean canRead(UUID processId, ProcessInstance process) {
     return canRead(processId, process, null);
-  }
-
-  private boolean usesOnlyPublicBrokers(TaskDefinition taskDefinition, Map<UUID, OwnershipService.Meta> brokerMetas) {
-    if (!isPublicBroker(taskDefinition.getSource(), brokerMetas)) {
-      return false;
-    }
-    List<LinkDefinition> destinations = taskDefinition.getDestinations();
-    return destinations != null && !destinations.isEmpty()
-            && destinations.stream().allMatch(link -> isPublicLink(link, brokerMetas));
-  }
-
-  private boolean isPublicLink(LinkDefinition link, Map<UUID, OwnershipService.Meta> brokerMetas) {
-    return link != null
-            && isPublicBroker(link.getAction(), brokerMetas)
-            && (link.getDrains() == null || link.getDrains().stream().allMatch(drain -> isPublicLink(drain, brokerMetas)));
-  }
-
-  /**
-   * Checks if the entity refers to a stored, public broker. Inline (unreferenced) or
-   * unknown brokers are not considered public.
-   */
-  private boolean isPublicBroker(EntityDefinition def, Map<UUID, OwnershipService.Meta> brokerMetas) {
-    if (def == null || def.getRef() == null || def.getRef().isBlank()) {
-      return false;
-    }
-    UUID brokerId;
-    try {
-      brokerId = UUID.fromString(def.getRef());
-    } catch (IllegalArgumentException ex) {
-      return false;
-    }
-    OwnershipService.Meta meta = brokerMetas != null
-            ? brokerMetas.get(brokerId)
-            : ownership.readMeta(OwnershipService.Kind.BROKER, brokerId);
-    return meta != null && meta.isPublic();
   }
   
   /**

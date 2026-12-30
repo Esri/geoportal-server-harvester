@@ -19,7 +19,11 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import com.esri.geoportal.harvester.api.defs.EntityDefinition;
+import com.esri.geoportal.harvester.api.defs.LinkDefinition;
+import com.esri.geoportal.harvester.api.defs.TaskDefinition;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -346,6 +350,66 @@ public class OwnershipService {
       return allowsRead(Kind.TASK, taskId);
     }
     return !isEnforced() || isAdmin() || isTriggerCreator(triggerId);
+  }
+
+  /**
+   * Checks if the current user can see the trigger (scheduled process) in the home tab.
+   * Same rule as for processes: Admin (or no enforcement), the trigger creator, the owner of
+   * the trigger's task, or anyone when every broker used by the task is public. A public task
+   * alone does not make other users' schedules visible.
+   * @param triggerId trigger id
+   * @param taskId task id (may be <code>null</code> for inline triggers)
+   * @param taskDefinition task definition of the trigger (may be <code>null</code>)
+   * @param brokerMetas preloaded broker metadata (<code>null</code> to read on demand)
+   * @return <code>true</code> if allowed
+   */
+  public boolean allowsSeeTrigger(UUID triggerId, UUID taskId, TaskDefinition taskDefinition, Map<UUID, Meta> brokerMetas) {
+    if (!isEnforced() || isAdmin()) {
+      return true;
+    }
+    if (isTriggerCreator(triggerId)) {
+      return true;
+    }
+    if (taskId != null && isOwner(Kind.TASK, taskId)) {
+      return true;
+    }
+    return taskDefinition != null && usesOnlyPublicBrokers(taskDefinition, brokerMetas);
+  }
+
+  /**
+   * Checks if every broker used by the task (source and all destinations, including drains)
+   * refers to a stored, public broker. Inline or unknown brokers are not public.
+   * @param taskDefinition task definition
+   * @param brokerMetas preloaded broker metadata (<code>null</code> to read on demand)
+   * @return <code>true</code> if all brokers are public
+   */
+  public boolean usesOnlyPublicBrokers(TaskDefinition taskDefinition, Map<UUID, Meta> brokerMetas) {
+    if (taskDefinition == null || !isPublicBroker(taskDefinition.getSource(), brokerMetas)) {
+      return false;
+    }
+    List<LinkDefinition> destinations = taskDefinition.getDestinations();
+    return destinations != null && !destinations.isEmpty()
+            && destinations.stream().allMatch(link -> isPublicLink(link, brokerMetas));
+  }
+
+  private boolean isPublicLink(LinkDefinition link, Map<UUID, Meta> brokerMetas) {
+    return link != null
+            && isPublicBroker(link.getAction(), brokerMetas)
+            && (link.getDrains() == null || link.getDrains().stream().allMatch(drain -> isPublicLink(drain, brokerMetas)));
+  }
+
+  private boolean isPublicBroker(EntityDefinition def, Map<UUID, Meta> brokerMetas) {
+    if (def == null || def.getRef() == null || def.getRef().isBlank()) {
+      return false;
+    }
+    UUID brokerId;
+    try {
+      brokerId = UUID.fromString(def.getRef());
+    } catch (IllegalArgumentException ex) {
+      return false;
+    }
+    Meta meta = brokerMetas != null ? brokerMetas.get(brokerId) : readMeta(Kind.BROKER, brokerId);
+    return meta != null && meta.isPublic();
   }
 
   /**

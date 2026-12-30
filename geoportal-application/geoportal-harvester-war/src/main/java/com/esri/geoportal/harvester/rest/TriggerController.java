@@ -32,6 +32,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -100,9 +101,14 @@ public class TriggerController {
   @RequestMapping(value = "/rest/harvester/triggers", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<List<TriggerResponse>> listTriggers() {
     LOG.debug(String.format("GET /rest/harvester/triggers"));
+    // same visibility rule as processes: Admin, creator, task owner or all brokers public
+    Map<UUID, OwnershipService.Meta> brokerMetas = ownership.isEnforced() && !ownership.isAdmin()
+            ? ownership.loadAll(OwnershipService.Kind.BROKER) : null;
     List<TriggerResponse> triggerResponses = engine.getTriggersService().listActivatedTriggers().stream()
-            .filter(t -> ownership.allowsReadTrigger(t.getUuid(), t.getTaskId()))
-            .map(t->new TriggerResponse(t.getUuid(), t.getTaskId(), t.getTriggerDefinition()))
+            .filter(t -> ownership.allowsSeeTrigger(t.getUuid(), t.getTaskId(),
+                    t.getTriggerDefinition() != null ? t.getTriggerDefinition().getTaskDefinition() : null, brokerMetas))
+            .map(t->new TriggerResponse(t.getUuid(), t.getTaskId(), t.getTriggerDefinition())
+                    .withCanCancel(ownership.allowsModifyTrigger(t.getUuid(), t.getTaskId())))
             .collect(Collectors.toList());
     return new ResponseEntity<>(triggerResponses,HttpStatus.OK);
   }
