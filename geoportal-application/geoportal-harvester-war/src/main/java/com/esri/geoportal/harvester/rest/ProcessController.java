@@ -124,6 +124,9 @@ public class ProcessController {
     if (taskId != null && ownership.isOwner(OwnershipService.Kind.TASK, taskId)) {
       return true;
     }
+    if (taskId != null && !ownership.canRead(ownership.readMeta(OwnershipService.Kind.TASK, taskId))) {
+      return false;
+    }
     TaskDefinition taskDefinition = process != null && process.getTask() != null ? process.getTask().getTaskDefinition() : null;
     return taskDefinition != null && ownership.usesOnlyPublicBrokers(taskDefinition, brokerMetas);
   }
