@@ -29,7 +29,8 @@ define(["dojo/_base/declare",
         "dijit/ConfirmDialog",
         "hrv/rest/Brokers",
         "hrv/ui/brokers/BrokerEditorPane",
-        "esri4/identity/IdentityManager"
+        "esri4/identity/IdentityManager",
+        "hrv/rest/Ownership"
       ],
   function(declare,
            _WidgetBase,_TemplatedMixin,_WidgetsInTemplateMixin,
@@ -37,7 +38,7 @@ define(["dojo/_base/declare",
            lang,string,topic,on,json,
            Dialog,ConfirmDialog,
            BrokersREST,BrokerEditorPane,
-           esriId
+           esriId,OwnershipREST
           ){
   
     return declare([_WidgetBase, _TemplatedMixin, _WidgetsInTemplateMixin],{
@@ -51,6 +52,7 @@ define(["dojo/_base/declare",
       },
     
       postCreate: function(){
+        this.updatePublicTag();
         // User/Publisher: public brokers of others can only be viewed
         if (!this.isModifiable()) {
           this.editNode.innerHTML = this.i18n.brokers.view;
@@ -58,8 +60,25 @@ define(["dojo/_base/declare",
         }
       },
       
+      // shows "(public)" next to the broker label when ownership is enforced and the broker is public
+      updatePublicTag: function() {
+        if (!this.publicNode) return;
+        OwnershipREST.isEnforced().then(lang.hitch(this, function(enforced){
+          this.publicNode.style.display = enforced && this.data && this.data.isPublic === true? "inline": "none";
+        }));
+      },
+      
       isModifiable: function() {
         return this.data.canModify !== false;
+      },
+      
+      // message for a failed update: 400 when making private a broker used by a public task
+      updateErrorMessage: function(error, evt) {
+        var status = error && error.response && error.response.status;
+        if (status === 400 && evt && evt.isPublic === false && this.data && this.data.isPublic === true) {
+          return this.i18n.brokers.errors.usedByPublicTask;
+        }
+        return this.i18n.brokers.errors.updating;
       },
       
       _onEdit: function() {
@@ -99,6 +118,10 @@ define(["dojo/_base/declare",
                         BrokersREST.update(brokerDefinition.uuid,json.stringify(brokerDefinition),evt.isPublic).then(
                         lang.hitch({brokerEditorPane: brokerEditorPane, brokerEditorDialog: brokerEditorDialog, self: this},function(){
                           topic.publish("msg"); // clear any former errors
+                          if (evt.isPublic !== undefined && evt.isPublic !== null) {
+                            this.self.data.isPublic = evt.isPublic;
+                            this.self.updatePublicTag();
+                          }
                           this.brokerEditorDialog.destroy();
                           this.brokerEditorPane.destroy();
                           //TODO reload Broker
@@ -106,7 +129,7 @@ define(["dojo/_base/declare",
                         }),
                         lang.hitch(this,function(error){
                           console.debug(error);
-                          topic.publish("msg", new Error(this.i18n.brokers.errors.creating));
+                          brokerEditorPane.showError(this.updateErrorMessage(error, evt));
                         })
                     );
                 }));
@@ -118,13 +141,19 @@ define(["dojo/_base/declare",
                 BrokersREST.update(brokerDefinition.uuid,json.stringify(brokerDefinition),evt.isPublic).then(
                 lang.hitch({brokerEditorPane: brokerEditorPane, brokerEditorDialog: brokerEditorDialog, self: this},function(){
                   topic.publish("msg"); // clear any former errors
+                  if (evt.isPublic !== undefined && evt.isPublic !== null) {
+                    this.self.data.isPublic = evt.isPublic;
+                    this.self.updatePublicTag();
+                  }
                   this.brokerEditorDialog.destroy();
                   this.brokerEditorPane.destroy();  
-                  this.self.load();
+                  if (typeof this.self.load === "function") {
+                    this.self.load();
+                  }
                 }),
                 lang.hitch(this,function(error){
                   console.debug(error);
-                  topic.publish("msg", new Error(this.i18n.brokers.errors.creating));
+                  brokerEditorPane.showError(this.updateErrorMessage(error, evt));
                 }));                
             }
         })));      

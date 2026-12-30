@@ -152,8 +152,18 @@ define(["dojo/_base/declare",
       {
           alert("hello");
       },
+      /**
+       * Shows an error message inside the dialog (null/empty hides it).
+       */
+      showError: function(message) {
+        if (!this.errorNode) return;
+        this.errorNode.textContent = message || "";
+        this.errorNode.style.display = message? "block": "none";
+      },
+      
       _onSubmit: function() {
         if (this.readOnly) return;
+        this.showError(null);
         if (this.formWidget.validate()) {
           var values = this.formWidget.getValues();
           var brokerDefinition = {

@@ -40,7 +40,8 @@ define([
   "hrv/ui/tasks/TaskEditorPane",
   "hrv/utils/TaskUtils",
   "hrv/utils/TriggerUtils",
-  "dojo/dom-style"
+  "dojo/dom-style",
+  "hrv/rest/Ownership"
 ], function (
   declare,
   _WidgetBase,
@@ -66,7 +67,8 @@ define([
   TaskRenamePane,
   TaskEditorPane,
   TaskUtils, TriggerUtils,
-  domStyle
+  domStyle,
+  OwnershipREST
 ) {
   return declare([_WidgetBase, _TemplatedMixin, _WidgetsInTemplateMixin], {
     i18n: i18n,
@@ -77,8 +79,17 @@ define([
       this.label = TaskUtils.makeLabel(this.data.taskDefinition);
     },
 
+    // shows "(public)" next to the task label when ownership is enforced and the task is public
+    updatePublicTag: function () {
+      if (!this.publicNode) return;
+      OwnershipREST.isEnforced().then(lang.hitch(this, function (enforced) {
+        domStyle.set(this.publicNode, "display", enforced && this.data && this.data.isPublic === true ? "inline" : "none");
+      }));
+    },
+
     postCreate: function () {
       domAttr.set(this.exportNode, "href", TasksREST.export(this.data.uuid));
+      this.updatePublicTag();
       // User/Publisher: on public tasks of others only Run, Export and History are available
       if (!this.isModifiable()) {
         domStyle.set(this.editNode, "display", "none");
@@ -214,6 +225,7 @@ define([
                 this.data.taskDefinition = taskDefinition;
                 if (evt.isPublic !== undefined && evt.isPublic !== null) {
                   this.data.isPublic = evt.isPublic;
+                  this.updatePublicTag();
                 }
                 this.label = TaskUtils.makeLabel(this.data.taskDefinition);
                 html.set(this.taskName, this.label);
@@ -223,7 +235,9 @@ define([
               }),
               lang.hitch(this, function (error) {
                 console.error(error);
-                topic.publish("msg", new Error(this.i18n.tasks.errors.update));
+                var status = error && error.response && error.response.status;
+                // keep the dialog open and show the reason inside it
+                taskEditorPane.showError(status === 400? taskEditorPane.privateBrokerMessage(error): status === 403? this.i18n.tasks.errors.forbidden: this.i18n.tasks.errors.update);
               })
             );
           })

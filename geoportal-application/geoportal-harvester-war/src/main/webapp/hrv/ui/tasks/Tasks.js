@@ -292,7 +292,9 @@ define(["dojo/_base/declare",
             }),
             lang.hitch(this,function(error){
               console.error(error);
-              topic.publish("msg", new Error(this.i18n.tasks.errors.create));
+              var status = error && error.response && error.response.status;
+              // keep the dialog open and show the reason inside it
+              taskEditorPane.showError(status === 400 && evt.isPublic? taskEditorPane.privateBrokerMessage(error): status === 403? this.i18n.tasks.errors.forbidden: this.i18n.tasks.errors.create);
             })
           );
         })));

@@ -59,7 +59,8 @@ define(["dojo/_base/declare",
         }
         // default: private (or current visibility when editing); when ownership is not enforced everything is public (checkbox locked)
         this.isPublicCheck.set("checked", !!(this.task && this.task.isPublic));
-        OwnershipREST.isEnforced().then(lang.hitch(this,function(enforced){
+        this.enforcedPromise = OwnershipREST.isEnforced();
+        this.enforcedPromise.then(lang.hitch(this,function(enforced){
           if (!enforced) {
             this.isPublicCheck.set("checked", true);
             this.isPublicCheck.set("disabled", true);
@@ -127,12 +128,56 @@ define(["dojo/_base/declare",
           value: input.uuid,
           name: "input",
           checked: this.task? this.isEditedSource(input): count===0,
-          brokerDefinition: input.brokerDefinition
+          brokerDefinition: input.brokerDefinition,
+          brokerIsPublic: input.isPublic !== false
         }, radioDiv);
         this.own(radio);
         radio.startup();
         this.radios.push(radio);
         var label = domConstruct.create("label",{"for": input.uuid, class: "h-task-editor-input-label", innerHTML: input.brokerDefinition.label},div);
+        this.markPublic(label, input);
+      },
+      
+      /**
+       * Builds the "private broker" message, listing broker names reported by the server
+       * (X-Private-Brokers response header) when available.
+       */
+      privateBrokerMessage: function(error) {
+        var msg = this.i18n.tasks.errors.privateBroker;
+        try {
+          var header = error && error.response && error.response.getHeader && error.response.getHeader("X-Private-Brokers");
+          if (header) {
+            var names = array.map(header.split(","), function(n){ return decodeURIComponent(n.replace(/\+/g, " ")); });
+            msg += " " + this.i18n.tasks.errors.privateBrokerList + names.join(", ");
+          }
+        } catch (e) { /* ignore */ }
+        return msg;
+      },
+      
+      /**
+       * Shows a validation/error message inside the dialog (null/empty hides it).
+       */
+      showError: function(message) {
+        if (!this.errorNode) return;
+        this.errorNode.textContent = message || "";
+        this.errorNode.style.display = message? "block": "none";
+      },
+      
+      /**
+       * Appends "(public)" to the broker label when ownership is enforced and the broker is public,
+       * so users can easily pick brokers allowed in public tasks.
+       */
+      markPublic: function(labelNode, broker) {
+        if (!broker || broker.isPublic !== true || !this.enforcedPromise) return;
+        this.enforcedPromise.then(lang.hitch(this, function(enforced){
+          if (enforced) {
+            domConstruct.create("span", {
+              class: "h-task-editor-broker-public",
+              style: "margin-left: 4px; font-style: italic; opacity: 0.75;",
+              innerHTML: this.i18n.tasks.publicBroker
+            }, labelNode);
+          }
+        }));
       },
       
       processOutputs: function(response) {
@@ -156,12 +201,14 @@ define(["dojo/_base/declare",
           value: output.uuid,
           name: "output",
           checked: this.isEditedDestination(output),
-          brokerDefinition: output.brokerDefinition
+          brokerDefinition: output.brokerDefinition,
+          brokerIsPublic: output.isPublic !== false
         }, checkDiv);
         this.own(check);
         check.startup();
         this.checks.push(check);
         var label = domConstruct.create("label",{"for": output.uuid, class: "h-task-editor-output-label", innerHTML: output.brokerDefinition.label},div);
+        this.markPublic(label, output);
       },
       
       /**
@@ -182,11 +229,8 @@ define(["dojo/_base/declare",
         var taskDefinition = lang.mixin(original? lang.clone(original): {}, {
           name: domAttr.get(this.taskName, "value"),
           source: null,
-          destinations: original && original.destinations? array.filter(lang.clone(original.destinations), lang.hitch(this, function(link){
-            return !array.some(this.checks, lang.hitch(this, function(check){
-              return link && this.matchesBroker(link.action, {uuid: check.value, brokerDefinition: check.brokerDefinition});
-            }));
-          })): []
+          // rebuilt below (step 1 keeps unrepresented links, step 2 adds newly checked brokers)
+          destinations: []
         });
         array.forEach(this.radios,lang.hitch(this,function(radio){
           if (radio.checked) {
@@ -227,10 +271,25 @@ define(["dojo/_base/declare",
         }));
         
         if (!taskDefinition.source) {
-          topic.publish("msg", new Error(this.i18n.tasks.errors.noInput));
+          this.showError(this.i18n.tasks.errors.noInput);
           return;
         }
-        this.emit("submit",{taskDefinition: taskDefinition, isPublic: this.isPublicCheck.get("checked")});
+        // a public task cannot use private brokers (server enforces this as well)
+        var isPublic = this.isPublicCheck.get("checked");
+        if (isPublic && !this.isPublicCheck.get("disabled")) {
+          var privateNames = [];
+          array.forEach(this.radios.concat(this.checks), function(w){
+            if (w.checked && w.brokerIsPublic === false) {
+              privateNames.push(w.brokerDefinition && w.brokerDefinition.label? w.brokerDefinition.label: w.value);
+            }
+          });
+          if (privateNames.length > 0) {
+            this.showError(this.i18n.tasks.errors.privateBroker + " " + this.i18n.tasks.errors.privateBrokerList + privateNames.join(", "));
+            return;
+          }
+        }
+        this.showError(null);
+        this.emit("submit",{taskDefinition: taskDefinition, isPublic: isPublic});
       }
     });
 });

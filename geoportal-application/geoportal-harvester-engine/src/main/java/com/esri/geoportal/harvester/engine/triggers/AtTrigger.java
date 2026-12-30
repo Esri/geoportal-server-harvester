@@ -199,7 +199,7 @@ public class AtTrigger implements Trigger {
                 //   schedule(newRunnable(triggerContext,predicate));
 
                 long delay = calcDelayToNextMatch(predicate);
-                LOG.info(ESAPI.encoder().encodeForHTML(String.format("Task is --new code now scheduled to be run in %d minues: %s", delay, triggerDefinition.getTaskDefinition())));
+                LOG.info(ESAPI.encoder().encodeForHTML(String.format("Task is now scheduled to be run in %d minues: %s", delay, triggerDefinition.getTaskDefinition())));
                 future = scheduler().schedule(
                         newRunnable(triggerContext, predicate),
                         delay,

@@ -252,6 +252,13 @@ public class BrokerController {
       if (!ownership.allowsModify(OwnershipService.Kind.BROKER, brokerId)) {
         return new ResponseEntity<>(HttpStatus.FORBIDDEN);
       }
+      // a broker referenced by a public task can't be made private: the task definition embeds
+      // the broker configuration (incl. credentials) and would keep exposing it. Only checked on
+      // an actual public -> private transition (the editor always sends isPublic).
+      if (ownership.isEnforced() && Boolean.FALSE.equals(isPublic) && isCurrentlyPublic(brokerId) && referencedByPublicTask(brokerId)) {
+        LOG.warn(formatForLog("Rejected making broker %s private: it is referenced by a public task", brokerId));
+        return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+      }
       BrokerReference brokerReference = engine.getBrokersService().updateBroker(brokerId, brokerDefinition, LocaleContextHolder.getLocale());
       if (brokerReference == null) {
         return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -266,6 +273,19 @@ public class BrokerController {
       LOG.error(formatForLog("Error updating broker: %s <-- %s", brokerId, brokerDefinition), ex);
       return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
     }
+  }
+  
+  private boolean isCurrentlyPublic(UUID brokerId) {
+    OwnershipService.Meta meta = ownership.readMeta(OwnershipService.Kind.BROKER, brokerId);
+    return meta != null && meta.isPublic();
+  }
+  
+  private boolean referencedByPublicTask(UUID brokerId) throws DataProcessorException {
+    Map<UUID, OwnershipService.Meta> taskMetas = ownership.loadAll(OwnershipService.Kind.TASK);
+    return !engine.getTasksService().selectTaskDefinitions(d -> {
+      OwnershipService.Meta meta = taskMetas.get(d.getKey());
+      return meta != null && meta.isPublic() && ownership.referencesBroker(d.getValue(), brokerId);
+    }).isEmpty();
   }
   
 }

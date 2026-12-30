@@ -202,29 +202,113 @@ public class TaskController {
      * Checks that all brokers referenced by the task definition are readable by the caller.
      */
     private boolean referencedBrokersReadable(TaskDefinition taskDefinition) {
+        return referencedBrokersReadable(taskDefinition, java.util.Collections.emptySet());
+    }
+
+    /**
+     * Checks that all brokers referenced by the task definition are readable by the caller,
+     * except references listed in <code>allowedRefs</code> (already stored in the task).
+     */
+    private boolean referencedBrokersReadable(TaskDefinition taskDefinition, java.util.Set<String> allowedRefs) {
         if (!ownership.isEnforced() || taskDefinition == null) {
             return true;
         }
-        if (!isBrokerReadable(taskDefinition.getSource())) {
+        if (!isBrokerReadable(taskDefinition.getSource(), allowedRefs)) {
             return false;
         }
-        return taskDefinition.getDestinations() == null || taskDefinition.getDestinations().stream().allMatch(this::isLinkReadable);
+        return taskDefinition.getDestinations() == null
+                || taskDefinition.getDestinations().stream().allMatch(l -> isLinkReadable(l, allowedRefs));
     }
 
-    private boolean isLinkReadable(LinkDefinition link) {
+    /**
+     * Collects broker references (source, destinations and drains) of the task definition.
+     */
+    private static java.util.Set<String> collectBrokerRefs(TaskDefinition taskDefinition) {
+        java.util.Set<String> refs = new java.util.HashSet<>();
+        if (taskDefinition != null) {
+            addRef(refs, taskDefinition.getSource());
+            if (taskDefinition.getDestinations() != null) {
+                taskDefinition.getDestinations().forEach(l -> collectLinkRefs(refs, l));
+            }
+        }
+        return refs;
+    }
+
+    private static void collectLinkRefs(java.util.Set<String> refs, LinkDefinition link) {
+        if (link == null) {
+            return;
+        }
+        addRef(refs, link.getAction());
+        if (link.getDrains() != null) {
+            link.getDrains().forEach(d -> collectLinkRefs(refs, d));
+        }
+    }
+
+    private static void addRef(java.util.Set<String> refs, EntityDefinition def) {
+        if (def != null && StringUtils.isNotBlank(def.getRef())) {
+            refs.add(def.getRef().trim().toLowerCase());
+        }
+    }
+
+    /**
+     * Checks that the task's effective visibility is compatible with every referenced broker:
+     * a task that is (or stays) public may not reference a private broker (source, destinations
+     * or drains), since task definitions embed broker configuration including credentials.
+     * Applies to everyone (including Admin) when ownership is enforced.
+     *
+     * @param taskId existing task id or <code>null</code> for a new task
+     * @param isPublic requested visibility or <code>null</code> to keep current/default
+     * @param taskDefinition new task definition
+     * @return <code>true</code> if allowed
+     */
+    private boolean canBePublic(UUID taskId, Boolean isPublic, TaskDefinition taskDefinition) {
+        return privateBrokersBlockingPublic(taskId, isPublic, taskDefinition).isEmpty();
+    }
+
+    /**
+     * Gets private brokers which prevent the task from being public (empty when allowed).
+     */
+    private List<String> privateBrokersBlockingPublic(UUID taskId, Boolean isPublic, TaskDefinition taskDefinition) {
+        if (!ownership.isEnforced() || !ownership.effectiveTaskPublic(taskId, isPublic)) {
+            return java.util.Collections.emptyList();
+        }
+        List<String> privateBrokers = ownership.privateReferencedBrokers(taskDefinition);
+        if (!privateBrokers.isEmpty()) {
+            LOG.warn(formatForLog("Rejected public task %s: it references private broker(s): %s", taskId, privateBrokers));
+        }
+        return privateBrokers;
+    }
+
+    /**
+     * Creates 400 response carrying the names of private brokers (URL-encoded, comma separated)
+     * in the <code>X-Private-Brokers</code> header so the UI can tell the user which ones to fix.
+     */
+    private static <T> ResponseEntity<T> privateBrokersResponse(List<String> privateBrokers) {
+        MultiValueMap<String, String> headers = new LinkedMultiValueMap<>();
+        headers.add("X-Private-Brokers", privateBrokers.stream()
+                .map(n -> java.net.URLEncoder.encode(n, java.nio.charset.StandardCharsets.UTF_8))
+                .collect(Collectors.joining(",")));
+        headers.add("Access-Control-Expose-Headers", "X-Private-Brokers");
+        return new ResponseEntity<>(headers, HttpStatus.BAD_REQUEST);
+    }
+
+    private boolean isLinkReadable(LinkDefinition link, java.util.Set<String> allowedRefs) {
         if (link == null) {
             return true;
         }
-        return isBrokerReadable(link.getAction())
-                && (link.getDrains() == null || link.getDrains().stream().allMatch(this::isLinkReadable));
+        return isBrokerReadable(link.getAction(), allowedRefs)
+                && (link.getDrains() == null || link.getDrains().stream().allMatch(d -> isLinkReadable(d, allowedRefs)));
     }
 
-    private boolean isBrokerReadable(EntityDefinition def) {
+    private boolean isBrokerReadable(EntityDefinition def, java.util.Set<String> allowedRefs) {
         if (def == null || StringUtils.isBlank(def.getRef())) {
             return true;
         }
+        if (allowedRefs != null && allowedRefs.contains(def.getRef().trim().toLowerCase())) {
+            return true;
+        }
         try {
-            return ownership.allowsRead(OwnershipService.Kind.BROKER, UUID.fromString(def.getRef()));
+            return ownership.allowsRead(OwnershipService.Kind.BROKER, UUID.fromString(def.getRef().trim()));
         } catch (IllegalArgumentException ex) {
             return true;
         }
@@ -516,6 +600,11 @@ public class TaskController {
             if (!referencedBrokersReadable(taskDefinition)) {
                 return forbidden();
             }
+            // a public task must not reference a private broker (its configuration would be exposed)
+            List<String> blocking = privateBrokersBlockingPublic(null, isPublic, taskDefinition);
+            if (!blocking.isEmpty()) {
+                return privateBrokersResponse(blocking);
+            }
             UUID id = engine.getTasksService().addTaskDefinition(taskDefinition);
             // owner is always set by the server from the authenticated user
             ownership.registerNew(OwnershipService.Kind.TASK, id, isPublic);
@@ -551,8 +640,23 @@ public class TaskController {
             @RequestParam(value = "isPublic", required = false) Boolean isPublic) {
         try {
             LOG.debug(formatForLog("PUT /rest/harvester/tasks/%s <-- %s", taskId, taskDefinition));
-            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId) || !referencedBrokersReadable(taskDefinition)) {
+            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId)) {
+                LOG.warn(formatForLog("Rejected update of task %s: current user is not the owner", taskId));
                 return forbidden();
+            }
+            // only brokers newly added by this update must be readable; references already stored
+            // in the task are kept (e.g. a broker that became private after the task was created)
+            TaskDefinition current = engine.getTasksService().readTaskDefinition(taskId);
+            java.util.Set<String> existingRefs = collectBrokerRefs(current);
+            if (!referencedBrokersReadable(taskDefinition, existingRefs)) {
+                LOG.warn(formatForLog("Rejected update of task %s: it references a broker not readable by the current user", taskId));
+                return forbidden();
+            }
+            // effective visibility after the update (requested, or the current one when isPublic
+            // is omitted) must not expose the configuration of a private broker
+            List<String> blocking = privateBrokersBlockingPublic(taskId, isPublic, taskDefinition);
+            if (!blocking.isEmpty()) {
+                return privateBrokersResponse(blocking);
             }
             TaskDefinition oldTaskDef = engine.getTasksService().updateTaskDefinition(taskId, taskDefinition);
             if (oldTaskDef != null && isPublic != null) {

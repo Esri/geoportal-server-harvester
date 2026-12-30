@@ -413,6 +413,129 @@ public class OwnershipService {
   }
 
   /**
+   * Checks if the task definition references the broker (source, destinations or drains).
+   * @param taskDefinition task definition
+   * @param brokerId broker id
+   * @return <code>true</code> if referenced
+   */
+  public boolean referencesBroker(TaskDefinition taskDefinition, UUID brokerId) {
+    if (taskDefinition == null || brokerId == null) {
+      return false;
+    }
+    return isRef(taskDefinition.getSource(), brokerId)
+            || (taskDefinition.getDestinations() != null
+                && taskDefinition.getDestinations().stream().anyMatch(l -> linkReferences(l, brokerId)));
+  }
+
+  private boolean linkReferences(LinkDefinition link, UUID brokerId) {
+    return link != null
+            && (isRef(link.getAction(), brokerId)
+                || (link.getDrains() != null && link.getDrains().stream().anyMatch(d -> linkReferences(d, brokerId))));
+  }
+
+  private static boolean isRef(EntityDefinition def, UUID brokerId) {
+    return def != null && def.getRef() != null && brokerId.toString().equalsIgnoreCase(def.getRef().trim());
+  }
+
+  /**
+   * Lists labels (or ids) of the referenced brokers which are private (source, destinations, drains).
+   * @param taskDefinition task definition
+   * @return list of private broker labels (empty if none)
+   */
+  public List<String> privateReferencedBrokers(TaskDefinition taskDefinition) {
+    List<String> result = new java.util.ArrayList<>();
+    if (taskDefinition != null) {
+      collectPrivate(taskDefinition.getSource(), result);
+      if (taskDefinition.getDestinations() != null) {
+        taskDefinition.getDestinations().forEach(l -> collectPrivateLink(l, result));
+      }
+    }
+    return result;
+  }
+
+  private void collectPrivateLink(LinkDefinition link, List<String> result) {
+    if (link == null) {
+      return;
+    }
+    collectPrivate(link.getAction(), result);
+    if (link.getDrains() != null) {
+      link.getDrains().forEach(d -> collectPrivateLink(d, result));
+    }
+  }
+
+  private void collectPrivate(EntityDefinition def, List<String> result) {
+    if (!isReferencedBrokerPublic(def)) {
+      String name = def.getLabel() != null && !def.getLabel().isBlank() ? def.getLabel() : def.getRef();
+      if (!result.contains(name)) {
+        result.add(name);
+      }
+    }
+  }
+
+  /**
+   * Checks if the task definition may be shared publicly: every <b>referenced</b> (stored)
+   * broker - source, destinations and all nested drains - must be public. Task definitions
+   * embed the broker configuration (including credentials), so a public task referencing a
+   * private broker would expose that broker's configuration through task list/read/export.
+   * Inline (unreferenced) brokers belong to the task itself and are not checked; references
+   * to unknown (deleted) brokers have no ownership to protect.
+   * @param taskDefinition task definition
+   * @return <code>true</code> if the task may be public
+   */
+  public boolean referencedBrokersPublic(TaskDefinition taskDefinition) {
+    if (taskDefinition == null) {
+      return true;
+    }
+    if (!isReferencedBrokerPublic(taskDefinition.getSource())) {
+      return false;
+    }
+    return taskDefinition.getDestinations() == null
+            || taskDefinition.getDestinations().stream().allMatch(this::isReferencedLinkPublic);
+  }
+
+  private boolean isReferencedLinkPublic(LinkDefinition link) {
+    return link == null
+            || (isReferencedBrokerPublic(link.getAction())
+                && (link.getDrains() == null || link.getDrains().stream().allMatch(this::isReferencedLinkPublic)));
+  }
+
+  private boolean isReferencedBrokerPublic(EntityDefinition def) {
+    if (def == null || def.getRef() == null || def.getRef().isBlank()) {
+      return true;
+    }
+    UUID brokerId;
+    try {
+      brokerId = UUID.fromString(def.getRef());
+    } catch (IllegalArgumentException ex) {
+      return true;
+    }
+    Meta meta = readMeta(Kind.BROKER, brokerId);
+    return meta == null || meta.isPublic();
+  }
+
+  /**
+   * Gets effective visibility a task will have after create/update.
+   * @param taskId existing task id (<code>null</code> for a new task)
+   * @param requested requested visibility (<code>null</code> if not specified)
+   * @return <code>true</code> if the task will be public
+   */
+  public boolean effectiveTaskPublic(UUID taskId, Boolean requested) {
+    if (!enforced) {
+      // not enforced: everything is public
+      return true;
+    }
+    if (requested != null) {
+      return requested;
+    }
+    if (taskId == null) {
+      // new task default (see registerNew)
+      return false;
+    }
+    Meta meta = readMeta(Kind.TASK, taskId);
+    return meta != null && meta.isPublic();
+  }
+
+  /**
    * Allows deactivation of the trigger: triggers of stored tasks follow task modify access,
    * inline triggers (no stored task) may be deactivated by Admin and their creator.
    * @param triggerId trigger id

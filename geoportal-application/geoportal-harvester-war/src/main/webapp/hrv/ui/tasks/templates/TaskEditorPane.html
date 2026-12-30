@@ -30,6 +30,9 @@
     <input id="${id}_isPublic" data-dojo-type="dijit/form/CheckBox" data-dojo-attach-point="isPublicCheck" />
   </div>
 
+  <div class="h-task-editor-error" data-dojo-attach-point="errorNode" role="alert"
+       style="display: none; color: #a94442; background: #f2dede; border: 1px solid #ebccd1; border-radius: 3px; padding: 6px 10px; margin: 6px 0;"></div>
+
   <div class="h-task-editor-footer">
     <button data-dojo-type="dijit/form/Button" data-dojo-attach-event="onClick:_onSubmit">${i18n.tasks.editor.submit}</button>
   </div>
