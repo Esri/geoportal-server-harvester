@@ -165,10 +165,10 @@ public class OwnershipService {
    * @return <code>true</code> if allowed
    */
   public boolean canRead(Meta meta) {
-    if (!isEnforced() || isAdmin() || meta == null) {
+    if (!isEnforced() || isAdmin()) {
       return true;
     }
-    return meta.isPublic() || isOwner(meta);
+    return meta != null && (meta.isPublic() || isOwner(meta));
   }
 
   /**
