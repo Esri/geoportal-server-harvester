@@ -239,6 +239,30 @@ public class OwnershipService {
   public void unregisterProcessStarter(UUID processId) {
     if (processId != null) {
       processStarters.remove(processId);
+      processTriggers.remove(processId);
+    }
+  }
+
+  /**
+   * Processes launched by triggers (process id to trigger id).
+   */
+  private final Map<UUID, UUID> processTriggers = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /**
+   * Records the creator of the trigger (persisted in TRIGGERS.ownerName) as the starter
+   * of a process launched by that trigger. Called from the trigger thread, so there is no
+   * current user; the creator is resolved from the database.
+   * @param triggerId trigger id
+   * @param processId process id
+   */
+  public void registerScheduledProcess(UUID triggerId, UUID processId) {
+    if (triggerId == null || processId == null) {
+      return;
+    }
+    processTriggers.put(processId, triggerId);
+    String creator = readTriggerCreator(triggerId);
+    if (creator != null) {
+      processStarters.put(processId, creator);
     }
   }
 
@@ -270,6 +294,31 @@ public class OwnershipService {
     } catch (SQLException ex) {
       LOG.warn("Error storing trigger creator", ex);
     }
+    // the trigger may have fired before its creator was stored (activation happens on schedule)
+    processTriggers.forEach((processId, tId) -> {
+      if (triggerId.equals(tId)) {
+        processStarters.putIfAbsent(processId, user);
+      }
+    });
+  }
+
+  /**
+   * Reads the persisted creator of the trigger.
+   * @param triggerId trigger id
+   * @return creator user name or <code>null</code>
+   */
+  private String readTriggerCreator(UUID triggerId) {
+    try (
+            Connection connection = dataSource.getConnection();
+            PreparedStatement st = connection.prepareStatement("SELECT ownerName FROM TRIGGERS WHERE id = ?")) {
+      st.setString(1, triggerId.toString());
+      try (ResultSet rs = st.executeQuery()) {
+        return rs.next() ? rs.getString(1) : null;
+      }
+    } catch (SQLException ex) {
+      LOG.warn("Error reading trigger creator", ex);
+      return null;
+    }
   }
 
   /**
@@ -282,17 +331,7 @@ public class OwnershipService {
     if (triggerId == null || user == null) {
       return false;
     }
-    try (
-            Connection connection = dataSource.getConnection();
-            PreparedStatement st = connection.prepareStatement("SELECT ownerName FROM TRIGGERS WHERE id = ?")) {
-      st.setString(1, triggerId.toString());
-      try (ResultSet rs = st.executeQuery()) {
-        return rs.next() && user.equals(rs.getString(1));
-      }
-    } catch (SQLException ex) {
-      LOG.warn("Error reading trigger creator", ex);
-      return false;
-    }
+    return user.equals(readTriggerCreator(triggerId));
   }
 
   /**
