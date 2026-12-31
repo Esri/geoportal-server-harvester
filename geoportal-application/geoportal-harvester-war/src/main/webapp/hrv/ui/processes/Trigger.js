@@ -53,9 +53,14 @@ define(["dojo/_base/declare",
     
       postCreate: function(){
         html.set(this.titleNode,TaskUtils.makeLabel(this.data.triggerDefinition.taskDefinition));
+        // only Admin, the trigger creator or the task owner can cancel the schedule
+        if (this.data.canCancel === false) {
+          this.cancelNode.style.display = "none";
+        }
       },
       
       _onCancel: function(evt) {
+        if (this.data.canCancel === false) return;
         var dlg = new ConfirmDialog({
           title: this.i18n.triggers.removeDialog.title,
           content: string.substitute(this.i18n.triggers.removeDialog.content,{title: TaskUtils.makeLabel(this.data.triggerDefinition.taskDefinition)}),

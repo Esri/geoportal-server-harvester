@@ -60,6 +60,12 @@ public class DefaultTriggersService implements TriggersService {
   protected final HistoryManager historyManager;
   protected final TriggerInstanceManager triggerInstanceManager;
   protected final ExecutionService executionService;
+  
+  /** maximum number of process notifications buffered while no listener is registered */
+  private static final int MAX_PENDING = 1000;
+  private final List<TriggerProcessListener> processListeners = new ArrayList<>();
+  /** notifications (trigger id, process id) issued before any listener has been registered */
+  private final List<UUID[]> pendingProcesses = new ArrayList<>();
 
   /**
    * Creates instance of the service.
@@ -149,7 +155,7 @@ public class DefaultTriggersService implements TriggersService {
           pair2.setTriggerInstance(triggerInstance);
           triggerInstanceManager.put(uuid, pair2);
           
-          TriggerInstance.Context context = new TriggerContext(definition.getTaskUuid());
+          TriggerInstance.Context context = new TriggerContext(uuid, definition.getTaskUuid());
           triggerInstance.activate(context);
         } catch (DataProcessorException|InvalidDefinitionException ex) {
           LOG.warn(formatForLog("Error creating and activating trigger instance: %s -> %s", uuid, definition), ex);
@@ -189,7 +195,7 @@ public class DefaultTriggersService implements TriggersService {
       pair2.setTriggerInstance(triggerInstance);
       triggerInstanceManager.put(uuid, pair2);
       
-      TriggerContext context = new TriggerContext(taskId);
+      TriggerContext context = new TriggerContext(uuid, taskId);
       triggerInstance.activate(context);
       return new TriggerReference(uuid, taskId, trigDef);
     } catch (CrudlException ex) {
@@ -201,17 +207,57 @@ public class DefaultTriggersService implements TriggersService {
     }
   }
   
+  @Override
+  public void addTriggerProcessListener(TriggerProcessListener listener) {
+    if (listener == null) {
+      return;
+    }
+    List<UUID[]> replay;
+    synchronized (processListeners) {
+      processListeners.add(listener);
+      replay = new ArrayList<>(pendingProcesses);
+      pendingProcesses.clear();
+    }
+    replay.forEach(p -> notifyListener(listener, p[0], p[1]));
+  }
+  
+  private void fireProcessCreated(UUID triggerId, UUID processId) {
+    List<TriggerProcessListener> listeners;
+    synchronized (processListeners) {
+      if (processListeners.isEmpty()) {
+        if (pendingProcesses.size() >= MAX_PENDING) {
+          pendingProcesses.remove(0);
+        }
+        pendingProcesses.add(new UUID[]{triggerId, processId});
+        return;
+      }
+      listeners = new ArrayList<>(processListeners);
+    }
+    listeners.forEach(l -> notifyListener(l, triggerId, processId));
+  }
+  
+  private void notifyListener(TriggerProcessListener listener, UUID triggerId, UUID processId) {
+    try {
+      listener.onProcessCreated(triggerId, processId);
+    } catch (RuntimeException ex) {
+      LOG.warn(formatForLog("Error notifying trigger process listener: %s -> %s", triggerId, processId), ex);
+    }
+  }
+  
   /**
    * DefaultEngine-bound trigger context.
    */
   private class TriggerContext implements TriggerInstance.Context {
+    private final UUID triggerId;
     private final UUID taskId;
     
     /**
      * Creates instance of the context.
+     * @param triggerId trigger id
      * @param taskId task id
      */
-    public TriggerContext(UUID taskId) {
+    public TriggerContext(UUID triggerId, UUID taskId) {
+      this.triggerId = triggerId;
       this.taskId = taskId;
     }
 
@@ -220,6 +266,8 @@ public class DefaultTriggersService implements TriggersService {
       SimpleIteratorContext iteratorContext = new SimpleIteratorContext();
       iteratorContext.setLastHarvest(taskDefinition.isIncremental()? lastHarvest(): null);
       ProcessReference ref = executionService.execute(taskDefinition,iteratorContext);
+      // let ownership tracking associate the process with the trigger (and its creator) before it begins
+      fireProcessCreated(triggerId, ref.getProcessId());
       if (taskId!=null) {
         ref.getProcess().addListener(new HistoryManagerAdaptor(taskId, ref, historyManager));
       }

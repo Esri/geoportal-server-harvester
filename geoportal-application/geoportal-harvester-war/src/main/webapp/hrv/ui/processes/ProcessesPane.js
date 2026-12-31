@@ -106,11 +106,17 @@ define(["dojo/_base/declare",
       
       // load processes from server
       loadProcesses: function() {
-        this.clearProcesses();
+        // concurrent loads may overlap; only render the latest response
+        var requestId = this._processesRequestId = (this._processesRequestId || 0) + 1;
         
         ProcessesREST.list().then(
-          lang.hitch(this,this.processProcesses),
+          lang.hitch(this,function(response){
+            if (requestId !== this._processesRequestId) return;
+            this.clearProcesses();
+            this.processProcesses(response);
+          }),
           lang.hitch(this,function(error){
+            if (requestId !== this._processesRequestId) return;
             topic.publish("msg", new Error(this.i18n.processes.errors.loading));
           })
         );
@@ -118,17 +124,32 @@ define(["dojo/_base/declare",
       
       // loads triggers from server
       loadTriggers: function() {
-        this.clearTriggers();
+        // loadTriggers may be invoked several times concurrently (navigation, "triggers.list" topic);
+        // only render the latest response to avoid duplicated entries
+        var requestId = this._triggersRequestId = (this._triggersRequestId || 0) + 1;
 
         TriggersREST.list().then(
-          lang.hitch(this,this.processTriggers),
+          lang.hitch(this,function(response){
+            if (requestId !== this._triggersRequestId) return;
+            this.clearTriggers();
+            this.processTriggers(response);
+          }),
           lang.hitch(this,function(error){
+            if (requestId !== this._triggersRequestId) return;
             topic.publish("msg", new Error(this.i18n.triggers.errors.loading));
           })
         );
       },
       
       processTriggers: function(response) {
+        // de-duplicate by trigger uuid
+        var seen = {};
+        response = array.filter(response || [], function(t){
+          if (!t || !t.uuid) return true;
+          if (seen[t.uuid]) return false;
+          seen[t.uuid] = true;
+          return true;
+        });
         this.triggers = response;
         
         array.forEach(response,lang.hitch(this,this.processSingleTrigger));

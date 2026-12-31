@@ -1,6 +1,8 @@
  window.dojoConfig = {
         locale: "en",
         parseOnLoad: true,
+        // bump this token whenever UI modules/templates/nls change, to defeat stale browser caches
+        cacheBust: "v=20261229c",
         packages: [
          {
               name: "esri4",

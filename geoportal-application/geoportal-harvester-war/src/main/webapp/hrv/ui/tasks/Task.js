@@ -37,9 +37,11 @@ define([
   "hrv/rest/Triggers",
   "hrv/ui/tasks/SchedulerEditorPane",
   "hrv/ui/tasks/TaskRenamePane",
+  "hrv/ui/tasks/TaskEditorPane",
   "hrv/utils/TaskUtils",
   "hrv/utils/TriggerUtils",
-  "dojo/dom-style"
+  "dojo/dom-style",
+  "hrv/rest/Ownership"
 ], function (
   declare,
   _WidgetBase,
@@ -63,8 +65,10 @@ define([
   TriggersREST,
   SchedulerEditorPane,
   TaskRenamePane,
+  TaskEditorPane,
   TaskUtils, TriggerUtils,
-  domStyle
+  domStyle,
+  OwnershipREST
 ) {
   return declare([_WidgetBase, _TemplatedMixin, _WidgetsInTemplateMixin], {
     i18n: i18n,
@@ -75,8 +79,24 @@ define([
       this.label = TaskUtils.makeLabel(this.data.taskDefinition);
     },
 
+    // shows "(public)" next to the task label when ownership is enforced and the task is public
+    updatePublicTag: function () {
+      if (!this.publicNode) return;
+      OwnershipREST.isEnforced().then(lang.hitch(this, function (enforced) {
+        domStyle.set(this.publicNode, "display", enforced && this.data && this.data.isPublic === true ? "inline" : "none");
+      }));
+    },
+
     postCreate: function () {
       domAttr.set(this.exportNode, "href", TasksREST.export(this.data.uuid));
+      this.updatePublicTag();
+      // User/Publisher: on public tasks of others only Run, Export and History are available
+      if (!this.isModifiable()) {
+        domStyle.set(this.editNode, "display", "none");
+        domStyle.set(this.scheduleNode, "display", "none");
+        domStyle.set(this.renameNode, "display", "none");
+        domStyle.set(this.removeNode, "display", "none");
+      }
       this.own(
         topic.subscribe(
           "triggers.update",
@@ -113,7 +133,12 @@ define([
       domStyle.set(this.runningNode, "display", show ? "inline" : "none");
     },
 
+    isModifiable: function () {
+      return this.data.canModify !== false;
+    },
+
     _onRemove: function () {
+      if (!this.isModifiable()) return;
       var dlg = new ConfirmDialog({
         title: this.i18n.tasks.removeDialog.title,
         content: string.substitute(this.i18n.tasks.removeDialog.content, {
@@ -173,7 +198,57 @@ define([
       this.emit("history",{uuid: this.data.uuid});
     },
 
+    _onEdit: function () {
+      if (!this.isModifiable()) return;
+      var taskEditorPane = new TaskEditorPane({ task: this.data });
+
+      var taskEditorDialog = new Dialog({
+        title: this.i18n.tasks.editor.caption,
+        content: taskEditorPane,
+        onHide: function () {
+          taskEditorDialog.destroy();
+          taskEditorPane.destroy();
+        }
+      });
+      this.own(taskEditorPane);
+      this.own(taskEditorDialog);
+
+      this.own(
+        on(
+          taskEditorPane,
+          "submit",
+          lang.hitch(this, function (evt) {
+            var taskDefinition = evt.taskDefinition;
+            TasksREST.update(this.data.uuid, json.stringify(taskDefinition), evt.isPublic).then(
+              lang.hitch(this, function () {
+                topic.publish("msg"); // clear any former errors
+                this.data.taskDefinition = taskDefinition;
+                if (evt.isPublic !== undefined && evt.isPublic !== null) {
+                  this.data.isPublic = evt.isPublic;
+                  this.updatePublicTag();
+                }
+                this.label = TaskUtils.makeLabel(this.data.taskDefinition);
+                html.set(this.taskName, this.label);
+                taskEditorDialog.hide();
+                // re-render list (grouping/filters may depend on source/destinations)
+                this.emit("renamed");
+              }),
+              lang.hitch(this, function (error) {
+                console.error(error);
+                var status = error && error.response && error.response.status;
+                // keep the dialog open and show the reason inside it
+                taskEditorPane.showError(status === 400? taskEditorPane.privateBrokerMessage(error): status === 403? this.i18n.tasks.errors.forbidden: this.i18n.tasks.errors.update);
+              })
+            );
+          })
+        )
+      );
+
+      taskEditorDialog.show();
+    },
+
     _onSchedule: function (evt) {
+      if (!this.isModifiable()) return;
       TasksREST.triggers(this.data.uuid).then(
         lang.hitch(this, function (triggers) {
           var close = function () {
@@ -263,6 +338,7 @@ define([
     },
 
     _onRename: function (evt) {
+      if (!this.isModifiable()) return;
       var taskRenamePane = new TaskRenamePane(this.data);
 
       // create editor dialog box

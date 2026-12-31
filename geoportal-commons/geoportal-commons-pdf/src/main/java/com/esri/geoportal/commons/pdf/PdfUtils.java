@@ -41,6 +41,7 @@ import org.apache.commons.lang3.StringUtils;
 
 import org.apache.commons.text.StringSubstitutor;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -142,8 +143,8 @@ public class PdfUtils {
     public static Properties readMetadata(byte[] rawBytes, String defaultTitle, String geometryServiceUrl) throws IOException {
         Properties ret = new Properties();
 
-        // Attempt to read in the PDF file
-        try (PDDocument document = PDDocument.load(rawBytes)) {
+        // Attempt to read in the PDF file (PDFBox 3.x: PDDocument.load(...) replaced by Loader.loadPDF(...))
+        try (PDDocument document = Loader.loadPDF(rawBytes)) {
 
             // See if we can read the PDF
             if (!document.isEncrypted()) {
@@ -181,7 +182,9 @@ public class PdfUtils {
                 }
 
                 // Attempt to read in geospatial PDF data
-                COSObject measure = document.getDocument().getObjectByType(COSName.getPDFName("Measure"));
+                // (PDFBox 3.x: getObjectByType(...) replaced by getObjectsByType(...))
+                List<COSObject> measures = document.getDocument().getObjectsByType(COSName.getPDFName("Measure"));
+                COSObject measure = measures != null && !measures.isEmpty() ? measures.get(0) : null;
                 String bBox = null;
                 if (measure != null) {
                     // This is a Geospatial PDF (i.e. Adobe's standard)

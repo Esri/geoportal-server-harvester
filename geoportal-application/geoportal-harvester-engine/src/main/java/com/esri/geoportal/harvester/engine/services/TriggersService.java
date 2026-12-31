@@ -95,4 +95,25 @@ public interface TriggersService {
    * Deactivates trigger instances.
    */
   void deactivateTriggerInstances();
+
+  /**
+   * Adds listener notified whenever a trigger launches a process.
+   * @param listener listener
+   */
+  default void addTriggerProcessListener(TriggerProcessListener listener) {
+    // no-op by default
+  }
+
+  /**
+   * Listener of processes launched by triggers.
+   */
+  @FunctionalInterface
+  interface TriggerProcessListener {
+    /**
+     * Called when a trigger has created a process (before the process begins).
+     * @param triggerId id of the trigger which launched the process
+     * @param processId id of the process
+     */
+    void onProcessCreated(UUID triggerId, UUID processId);
+  }
 }

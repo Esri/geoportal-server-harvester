@@ -28,6 +28,8 @@ public final class ProcessStatisticsResponse {
   private final TaskDefinition taskDefinition;
   private final ProcessInstance.Status status;
   private final Statistics statistics;
+  private boolean canAbort = true;
+
 
   /**
    * Creates instance of the process info.
@@ -73,6 +75,24 @@ public final class ProcessStatisticsResponse {
    */
   public Statistics getStatistics() {
     return statistics;
+  }
+
+  /**
+   * Sets permission of the current user to stop (abort) the process.
+   * @param canAbort <code>true</code> if current user can abort
+   * @return this response
+   */
+  public ProcessStatisticsResponse withCanAbort(boolean canAbort) {
+    this.canAbort = canAbort;
+    return this;
+  }
+
+  /**
+   * Checks if current user can stop (abort) the process (Admin, owner of the task or user who started the process).
+   * @return <code>true</code> if allowed
+   */
+  public boolean getCanAbort() {
+    return canAbort;
   }
   
   @Override

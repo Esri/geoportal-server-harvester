@@ -26,6 +26,8 @@ define(["dojo/_base/declare",
         "dojo/query",
         "dojo/topic",
         "dijit/form/Form",
+        "dijit/form/CheckBox",
+        "hrv/rest/Ownership",
         "hrv/rest/Connectors",
         "hrv/ui/main/UIRenderer"
       ],
@@ -33,7 +35,7 @@ define(["dojo/_base/declare",
            _WidgetBase,_TemplatedMixin,_WidgetsInTemplateMixin,
            i18n,template,
            lang,array,domConstruct,query,topic,
-           Form,
+           Form,CheckBox,OwnershipREST,
            ConnectorsREST,
            Renderer
           ){
@@ -43,6 +45,7 @@ define(["dojo/_base/declare",
       templateString: template,
       connectorTemplates: {},
       rendHandler: null,
+      readOnly: false,
       
       constructor: function(args) {
         this.data = args;
@@ -58,8 +61,39 @@ define(["dojo/_base/declare",
         if (this.data) {
           this.typeSelector.setDisabled(true);
         }
+        if (this.readOnly) {
+          this.footerNode.style.display = "none";
+        }
+        this.initIsPublic();
       },
       
+      applyReadOnly: function() {
+        if (!this.readOnly) return;
+        array.forEach(this.formWidget.getDescendants(), function(w){
+          if (w && w.set) {
+            w.set("disabled", true);
+          }
+        });
+        // also disable any plain inputs/buttons rendered by connector templates
+        query("input, select, textarea, button", this.formNode).forEach(function(node){
+          node.disabled = true;
+        });
+      },
+      
+      initIsPublic: function() {
+        // default: private; when ownership is not enforced everything is public (checkbox locked)
+        this.isPublicCheck.set("checked", !!(this.data && this.data.isPublic));
+        if (this.readOnly) {
+          this.isPublicCheck.set("disabled", true);
+        }
+        OwnershipREST.isEnforced().then(lang.hitch(this,function(enforced){
+          if (!enforced) {
+            this.isPublicCheck.set("checked", true);
+            this.isPublicCheck.set("disabled", true);
+          }
+        }));
+      },
+
       processConnectors: function(response) {
         array.forEach(response.sort(function(a, b){
           var t1 = a.label;
@@ -76,6 +110,7 @@ define(["dojo/_base/declare",
             this.formWidget.setValues(this.data.brokerDefinition);
             this.formWidget.setValues(this.data.brokerDefinition.properties);
             this.rendHandler.init(this.data.brokerDefinition.properties);
+            this.applyReadOnly();
           }),100);
         }
         if (response.length>0) {
@@ -91,6 +126,8 @@ define(["dojo/_base/declare",
       updateArgumentsForm: function(args) {
         this.resetForm();
         this.rendHandler = Renderer.render(this.formNode,args);
+        // keep the "Public" row as the last line of the form
+        domConstruct.place(this.isPublicLineNode, this.formNode, "last");
       },
       
       resetForm: function() {
@@ -98,7 +135,10 @@ define(["dojo/_base/declare",
           this.rendHandler.destroy();
           this.rendHandler = null;
         }
-        var formNodes = query("> div", this.formNode).splice(2);
+        var isPublicLineNode = this.isPublicLineNode;
+        var formNodes = array.filter(query("> div", this.formNode), function(node){
+          return node !== isPublicLineNode;
+        }).splice(2);
         array.forEach(formNodes,function(node){
           domConstruct.destroy(node);
         });
@@ -112,7 +152,18 @@ define(["dojo/_base/declare",
       {
           alert("hello");
       },
+      /**
+       * Shows an error message inside the dialog (null/empty hides it).
+       */
+      showError: function(message) {
+        if (!this.errorNode) return;
+        this.errorNode.textContent = message || "";
+        this.errorNode.style.display = message? "block": "none";
+      },
+      
       _onSubmit: function() {
+        if (this.readOnly) return;
+        this.showError(null);
         if (this.formWidget.validate()) {
           var values = this.formWidget.getValues();
           var brokerDefinition = {
@@ -129,7 +180,7 @@ define(["dojo/_base/declare",
           }
           delete brokerDefinition.properties.type;
           delete brokerDefinition.properties.label;
-          this.emit("submit",{brokerDefinition: brokerDefinition});
+          this.emit("submit",{brokerDefinition: brokerDefinition, isPublic: this.isPublicCheck.get("checked")});
         }
       }
     });

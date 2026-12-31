@@ -25,6 +25,25 @@ public final class TriggerResponse {
   private final UUID uuid;
   private final UUID taskId;
   private final TriggerDefinition triggerDefinition;
+  private boolean canCancel = true;
+
+  /**
+   * Sets whether the current user can cancel (deactivate) the trigger.
+   * @param canCancel <code>true</code> if current user can cancel
+   * @return this instance
+   */
+  public TriggerResponse withCanCancel(boolean canCancel) {
+    this.canCancel = canCancel;
+    return this;
+  }
+
+  /**
+   * Checks if the current user can cancel (deactivate) the trigger.
+   * @return <code>true</code> if current user can cancel
+   */
+  public boolean getCanCancel() {
+    return canCancel;
+  }
 
   /**
    * Creates instance of the trigger info.

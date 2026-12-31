@@ -21,7 +21,8 @@ define({
       error: "Error",
       ok: "OK",
       open: "Open",
-      all: "All"
+      all: "All",
+      isPublic: "Public (visible to all users)"
     },
 
     periodical: {
@@ -73,6 +74,7 @@ define({
       input: "Input brokers",
       output: "Output brokers",
       edit: "Edit",
+      view: "View",
       remove: "Remove",
       add: "Add",
       hint: "Hint",
@@ -91,6 +93,8 @@ define({
         outbound: "Error loading outbound connectors",
         access: "Unable to access brokers information",
         creating: "Error creating broker",
+        updating: "Error updating broker",
+        usedByPublicTask: "This broker is used by a public task and cannot be made private. Make those tasks private first.",
         removing: "Error removing broker",
         schedule: "Unable to schedule task",
       },
@@ -98,9 +102,11 @@ define({
 
     tasks: {
       caption: "Tasks",
+      publicBroker: "(public)",
       groupBy: "Group by input",
       add: "Add",
       run: "Run",
+      edit: "Edit",
       rename: "Rename",
       export: "Export",
       remove: "Delete",
@@ -156,6 +162,11 @@ define({
         remove: "Error removing task",
         execute: "Error executing task",
         create: "Error creating task",
+        update: "Error updating task",
+        noInput: "Please, select input broker",
+        privateBroker: "A public task cannot use private brokers. Make the task private or use public brokers only.",
+        privateBrokerList: "Private broker(s) used by this task: ",
+        forbidden: "You are not allowed to save this task (not the owner, or a selected broker is not accessible to you).",
       },
     },
 

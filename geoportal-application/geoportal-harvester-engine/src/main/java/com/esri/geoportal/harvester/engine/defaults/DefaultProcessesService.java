@@ -93,7 +93,12 @@ public class DefaultProcessesService implements ProcessesService {
   
   @Override
   public List<Map.Entry<UUID, ProcessInstance>> removeCompleted() throws DataProcessorException {
-    List<Map.Entry<UUID, ProcessInstance>> completed = selectProcesses((e)->e.getValue().getStatus()==ProcessInstance.Status.completed);
+    return removeCompleted(e -> true);
+  }
+
+  @Override
+  public List<Map.Entry<UUID, ProcessInstance>> removeCompleted(Predicate<? super Map.Entry<UUID, ProcessInstance>> filter) throws DataProcessorException {
+    List<Map.Entry<UUID, ProcessInstance>> completed = selectProcesses((e)->e.getValue().getStatus()==ProcessInstance.Status.completed && filter.test(e));
     List<UUID> uuids = completed.stream().map(e->e.getKey()).collect(Collectors.toList());
     try {
       for (UUID uuid: uuids) {

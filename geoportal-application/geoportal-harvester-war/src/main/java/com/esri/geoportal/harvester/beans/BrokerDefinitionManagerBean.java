@@ -55,9 +55,19 @@ public class BrokerDefinitionManagerBean implements BrokerDefinitionManager {
   public void init() {
     try (
             Connection connection = dataSource.getConnection();
-            PreparedStatement st = connection.prepareStatement("CREATE TABLE IF NOT EXISTS BROKERS ( id varchar(38) PRIMARY KEY, brokerDefinition varchar(4096) NOT NULL)");
+            PreparedStatement st = connection.prepareStatement("CREATE TABLE IF NOT EXISTS BROKERS ( id varchar(38) PRIMARY KEY, brokerDefinition varchar(4096) NOT NULL, ownerName varchar(256) NULL, isPublic boolean DEFAULT TRUE NOT NULL)");
         ) {
       st.execute();
+      // migrate legacy tables: legacy rows become public with no owner
+      for (String sql : new String[]{
+        "ALTER TABLE BROKERS ADD COLUMN IF NOT EXISTS ownerName varchar(256) NULL",
+        "ALTER TABLE BROKERS ADD COLUMN IF NOT EXISTS isPublic boolean DEFAULT TRUE NOT NULL",
+        "CREATE INDEX IF NOT EXISTS BROKERS_OWNER_IDX ON BROKERS(ownerName)",
+        "CREATE INDEX IF NOT EXISTS BROKERS_PUBLIC_IDX ON BROKERS(isPublic)"}) {
+        try (PreparedStatement mst = connection.prepareStatement(sql)) {
+          mst.execute();
+        }
+      }
       LOG.info("BrokerDefinitionManagerBean initialized.");
     } catch (SQLException ex) {
       LOG.info("Error initializing broker definition database", ex);

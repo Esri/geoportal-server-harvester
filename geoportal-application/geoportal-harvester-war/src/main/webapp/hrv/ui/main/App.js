@@ -35,15 +35,14 @@ define(["dojo/_base/declare",
         "hrv/ui/brokers/BrokersPane",
         "hrv/ui/tasks/TasksPane",
         "hrv/ui/tasks/HistoryPane",
-        "hrv/ui/processes/ProcessesPane",
-		"hrv/config"
+        "hrv/ui/processes/ProcessesPane"
       ],
   function(declare,
            _WidgetBase,_TemplatedMixin,_WidgetsInTemplateMixin,
            i18n,template,
            lang,topic,router,Deferred,
            CheckBox,RadioButton,ContentPane,LayoutContainer,
-           Header,Status,Nav,Stage,BrokersPane,TasksPane,HistoryPane,ProcessesPane,config
+           Header,Status,Nav,Stage,BrokersPane,TasksPane,HistoryPane,ProcessesPane
           ){
   
     return declare([_WidgetBase, _TemplatedMixin, _WidgetsInTemplateMixin],{
@@ -52,11 +51,14 @@ define(["dojo/_base/declare",
     
       postCreate: function(){
 		var btnLogout = document.getElementById("btnLogout");
-		if(config.app.secure) {
-            btnLogout.style.display = "block";
-        } else {
-            btnLogout.style.display = "none";
-        }
+		btnLogout.style.display = "none";
+		this._loadUserName();
+		var self = this;
+		document.addEventListener("click", function(e) {
+		  if (self.userDropdownNode && !btnLogout.contains(e.target)) {
+		    self.userDropdownNode.style.display = "none";
+		  }
+		});
 		
         // home
         router.register("/", function() {
@@ -108,6 +110,41 @@ define(["dojo/_base/declare",
           router.go("/home");
         }
       },
+	  _loadUserName: function() {
+	    var node = this.userNameNode;
+	    // Use the session cookie like all other UI REST calls (no Bearer header).
+	    var context = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/'));
+	    var showLogout = function() {
+	      document.getElementById("btnLogout").style.display = "block";
+	    };
+	    fetch(context + '/rest/harvester/security/user', {credentials: 'include'})
+	      .then(function(r) { return r.ok ? r.json() : {}; })
+	      .then(function(d) {
+	        node.textContent = d.name || '';
+	        if (d.name) {
+	          showLogout();
+	          return;
+	        }
+	        // UI security settings come from hrv.properties
+	        return fetch(context + '/rest/harvester/security/ui-config', {credentials: 'include'})
+	          .then(function(r) { return r.ok ? r.json() : {}; })
+	          .then(function(cfg) {
+	            if (cfg.secure) {
+	              showLogout();
+	            }
+	          });
+	      })
+	      .catch(function(e) { console.warn('Cannot load user name', e); });
+	  },
+	  _onToggleUserMenu: function(evt) {
+	    if (evt) { evt.preventDefault(); }
+	    var s = this.userDropdownNode.style;
+	    s.display = s.display === "none" ? "block" : "none";
+	  },
+	  _onLogoutClick: function(evt) {
+	    if (evt) { evt.preventDefault(); }
+	    this._onLogout();
+	  },
 	  _onLogout: function() {
 	  		console.log('Logout initiated');
 	  		const ORIGIN = window.location.origin || (window.location.protocol + '//' + window.location.host);		

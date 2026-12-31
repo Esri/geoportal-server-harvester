@@ -28,6 +28,9 @@ public final class BrokerResponse {
   private final Category category;
   private final EntityDefinition brokerDefinition;
   private final String resourceLocator;
+  private String owner;
+  private boolean isPublic = true;
+  private boolean canModify = true;
 
   /**
    * Creates instance of the broker response.
@@ -79,5 +82,51 @@ public final class BrokerResponse {
    */
   public String getResourceLocator() {
     return resourceLocator;
+  }
+
+  /**
+   * Sets ownership metadata.
+   * @param owner owner (may be <code>null</code>)
+   * @param isPublic visibility
+   * @return this response
+   */
+  public BrokerResponse withOwnership(String owner, boolean isPublic) {
+    this.owner = owner;
+    this.isPublic = isPublic;
+    return this;
+  }
+
+  /**
+   * Gets owner.
+   * @return owner or <code>null</code>
+   */
+  public String getOwner() {
+    return owner;
+  }
+
+  /**
+   * Gets visibility.
+   * @return <code>true</code> if public
+   */
+  public boolean getIsPublic() {
+    return isPublic;
+  }
+
+  /**
+   * Sets whether the current user may modify/delete the broker.
+   * @param canModify <code>true</code> if modifiable
+   * @return this response
+   */
+  public BrokerResponse withCanModify(boolean canModify) {
+    this.canModify = canModify;
+    return this;
+  }
+
+  /**
+   * Checks if the current user may modify/delete the broker.
+   * @return <code>true</code> if modifiable
+   */
+  public boolean getCanModify() {
+    return canModify;
   }
 }

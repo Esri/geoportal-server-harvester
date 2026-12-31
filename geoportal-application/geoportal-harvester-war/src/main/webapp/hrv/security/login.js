@@ -1,4 +1,4 @@
-define(['hrv/security/auth-base', 'hrv/config'], function (authBase, cfg) {
+define(['hrv/security/auth-base'], function (authBase) {
   'use strict';
 
   const {
@@ -71,22 +71,30 @@ define(['hrv/security/auth-base', 'hrv/config'], function (authBase, cfg) {
   const btnLocal = document.getElementById('btnLocal');
   const btnArcgis = document.getElementById('btnArcgis');
 
-  if (cfg.app.arcGISAuthEnabled) {
-    btnArcgis.style.display = 'block';
-  } else {
-    btnArcgis.style.display = 'none';
+  // Hide both until UI config (from hrv.properties) is loaded
+  btnArcgis.style.display = 'none';
+  btnLocal.style.display = 'none';
+
+  function applyUiConfig(cfg) {
+    btnArcgis.style.display = cfg.arcGISAuthEnabled ? 'block' : 'none';
+    btnLocal.style.display = cfg.localAccountAuthEnabled ? 'block' : 'none';
+
+    if (cfg.arcGISAuthEnabled && !cfg.localAccountAuthEnabled) {
+      btnArcgis.classList.remove("outline");
+      btnArcgis.classList.add("primary");
+    }
   }
 
-  if (cfg.app.localAccountAuthEnabled) {
-    btnLocal.style.display = 'block';
-  } else {
-    btnLocal.style.display = 'none';
-  }
-  
-  if (cfg.app.arcGISAuthEnabled && !cfg.app.localAccountAuthEnabled) {
-		btnArcgis.classList.remove("outline");
-	    btnArcgis.classList.add("primary");
-    }
+  fetch(BASE + '/rest/harvester/security/ui-config', { credentials: 'include' })
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
+    .then(applyUiConfig)
+    .catch(function (e) {
+      console.warn('Cannot load UI config', e);
+      if (errBox) {
+        errBox.textContent = 'Unable to load sign-in configuration.';
+        errBox.style.display = 'block';
+      }
+    });
 
   // Local Account flow (popup)
   btnLocal.addEventListener('click', () => {

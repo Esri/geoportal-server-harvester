@@ -24,6 +24,9 @@ import java.util.UUID;
 public final class TaskResponse {
   private final UUID uuid;
   private final TaskDefinition taskDefinition;
+  private String owner;
+  private boolean isPublic = true;
+  private boolean canModify = true;
 
   /**
    * Creates instance of the task info.
@@ -49,6 +52,52 @@ public final class TaskResponse {
    */
   public TaskDefinition getTaskDefinition() {
     return taskDefinition;
+  }
+  
+  /**
+   * Sets ownership metadata.
+   * @param owner owner (may be <code>null</code>)
+   * @param isPublic visibility
+   * @return this response
+   */
+  public TaskResponse withOwnership(String owner, boolean isPublic) {
+    this.owner = owner;
+    this.isPublic = isPublic;
+    return this;
+  }
+
+  /**
+   * Gets owner.
+   * @return owner or <code>null</code>
+   */
+  public String getOwner() {
+    return owner;
+  }
+
+  /**
+   * Gets visibility.
+   * @return <code>true</code> if public
+   */
+  public boolean getIsPublic() {
+    return isPublic;
+  }
+
+  /**
+   * Sets whether the current user may modify/delete the task.
+   * @param canModify <code>true</code> if modifiable
+   * @return this response
+   */
+  public TaskResponse withCanModify(boolean canModify) {
+    this.canModify = canModify;
+    return this;
+  }
+
+  /**
+   * Checks if the current user may modify/delete the task.
+   * @return <code>true</code> if modifiable
+   */
+  public boolean getCanModify() {
+    return canModify;
   }
   
   @Override

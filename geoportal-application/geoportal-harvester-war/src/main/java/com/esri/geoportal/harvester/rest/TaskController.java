@@ -45,7 +45,10 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
+import com.esri.geoportal.harvester.api.defs.LinkDefinition;
+import com.esri.geoportal.harvester.beans.OwnershipService;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -178,6 +181,139 @@ public class TaskController {
     @Autowired
     private HistoryManager historyManager;
 
+    @Autowired
+    private OwnershipService ownership;
+
+    private static final ResponseEntity<?> FORBIDDEN = new ResponseEntity<>(HttpStatus.FORBIDDEN);
+
+    @SuppressWarnings("unchecked")
+    private static <T> ResponseEntity<T> forbidden() {
+        return (ResponseEntity<T>) FORBIDDEN;
+    }
+
+    private TaskResponse toResponse(UUID id, TaskDefinition taskDefinition, Map<UUID, OwnershipService.Meta> metas) {
+        TaskResponse response = new TaskResponse(id, taskDefinition);
+        OwnershipService.Meta stored = metas != null ? metas.get(id) : ownership.readMeta(OwnershipService.Kind.TASK, id);
+        OwnershipService.Meta meta = ownership.effective(stored);
+        return response.withOwnership(meta.getOwner(), meta.isPublic()).withCanModify(ownership.canModify(stored));
+    }
+
+    /**
+     * Checks that all brokers referenced by the task definition are readable by the caller.
+     */
+    private boolean referencedBrokersReadable(TaskDefinition taskDefinition) {
+        return referencedBrokersReadable(taskDefinition, java.util.Collections.emptySet());
+    }
+
+    /**
+     * Checks that all brokers referenced by the task definition are readable by the caller,
+     * except references listed in <code>allowedRefs</code> (already stored in the task).
+     */
+    private boolean referencedBrokersReadable(TaskDefinition taskDefinition, java.util.Set<String> allowedRefs) {
+        if (!ownership.isEnforced() || taskDefinition == null) {
+            return true;
+        }
+        if (!isBrokerReadable(taskDefinition.getSource(), allowedRefs)) {
+            return false;
+        }
+        return taskDefinition.getDestinations() == null
+                || taskDefinition.getDestinations().stream().allMatch(l -> isLinkReadable(l, allowedRefs));
+    }
+
+    /**
+     * Collects broker references (source, destinations and drains) of the task definition.
+     */
+    private static java.util.Set<String> collectBrokerRefs(TaskDefinition taskDefinition) {
+        java.util.Set<String> refs = new java.util.HashSet<>();
+        if (taskDefinition != null) {
+            addRef(refs, taskDefinition.getSource());
+            if (taskDefinition.getDestinations() != null) {
+                taskDefinition.getDestinations().forEach(l -> collectLinkRefs(refs, l));
+            }
+        }
+        return refs;
+    }
+
+    private static void collectLinkRefs(java.util.Set<String> refs, LinkDefinition link) {
+        if (link == null) {
+            return;
+        }
+        addRef(refs, link.getAction());
+        if (link.getDrains() != null) {
+            link.getDrains().forEach(d -> collectLinkRefs(refs, d));
+        }
+    }
+
+    private static void addRef(java.util.Set<String> refs, EntityDefinition def) {
+        if (def != null && StringUtils.isNotBlank(def.getRef())) {
+            refs.add(def.getRef().trim().toLowerCase());
+        }
+    }
+
+    /**
+     * Checks that the task's effective visibility is compatible with every referenced broker:
+     * a task that is (or stays) public may not reference a private broker (source, destinations
+     * or drains), since task definitions embed broker configuration including credentials.
+     * Applies to everyone (including Admin) when ownership is enforced.
+     *
+     * @param taskId existing task id or <code>null</code> for a new task
+     * @param isPublic requested visibility or <code>null</code> to keep current/default
+     * @param taskDefinition new task definition
+     * @return <code>true</code> if allowed
+     */
+    private boolean canBePublic(UUID taskId, Boolean isPublic, TaskDefinition taskDefinition) {
+        return privateBrokersBlockingPublic(taskId, isPublic, taskDefinition).isEmpty();
+    }
+
+    /**
+     * Gets private brokers which prevent the task from being public (empty when allowed).
+     */
+    private List<String> privateBrokersBlockingPublic(UUID taskId, Boolean isPublic, TaskDefinition taskDefinition) {
+        if (!ownership.isEnforced() || !ownership.effectiveTaskPublic(taskId, isPublic)) {
+            return java.util.Collections.emptyList();
+        }
+        List<String> privateBrokers = ownership.privateReferencedBrokers(taskDefinition);
+        if (!privateBrokers.isEmpty()) {
+            LOG.warn(formatForLog("Rejected public task %s: it references private broker(s): %s", taskId, privateBrokers));
+        }
+        return privateBrokers;
+    }
+
+    /**
+     * Creates 400 response carrying the names of private brokers (URL-encoded, comma separated)
+     * in the <code>X-Private-Brokers</code> header so the UI can tell the user which ones to fix.
+     */
+    private static <T> ResponseEntity<T> privateBrokersResponse(List<String> privateBrokers) {
+        MultiValueMap<String, String> headers = new LinkedMultiValueMap<>();
+        headers.add("X-Private-Brokers", privateBrokers.stream()
+                .map(n -> java.net.URLEncoder.encode(n, java.nio.charset.StandardCharsets.UTF_8))
+                .collect(Collectors.joining(",")));
+        headers.add("Access-Control-Expose-Headers", "X-Private-Brokers");
+        return new ResponseEntity<>(headers, HttpStatus.BAD_REQUEST);
+    }
+
+    private boolean isLinkReadable(LinkDefinition link, java.util.Set<String> allowedRefs) {
+        if (link == null) {
+            return true;
+        }
+        return isBrokerReadable(link.getAction(), allowedRefs)
+                && (link.getDrains() == null || link.getDrains().stream().allMatch(d -> isLinkReadable(d, allowedRefs)));
+    }
+
+    private boolean isBrokerReadable(EntityDefinition def, java.util.Set<String> allowedRefs) {
+        if (def == null || StringUtils.isBlank(def.getRef())) {
+            return true;
+        }
+        if (allowedRefs != null && allowedRefs.contains(def.getRef().trim().toLowerCase())) {
+            return true;
+        }
+        try {
+            return ownership.allowsRead(OwnershipService.Kind.BROKER, UUID.fromString(def.getRef().trim()));
+        } catch (IllegalArgumentException ex) {
+            return true;
+        }
+    }
+
     /**
      * Lists all available tasks.
      *
@@ -196,7 +332,8 @@ public class TaskController {
     public ResponseEntity<TaskResponse[]> listTasks() {
         try {
             LOG.debug(String.format("GET /rest/harvester/tasks"));
-            return new ResponseEntity<>(engine.getTasksService().selectTaskDefinitions(null).stream().map(d -> new TaskResponse(d.getKey(), d.getValue())).collect(Collectors.toList()).toArray(new TaskResponse[0]), HttpStatus.OK);
+            Map<UUID, OwnershipService.Meta> metas = ownership.loadAll(OwnershipService.Kind.TASK);
+            return new ResponseEntity<>(engine.getTasksService().selectTaskDefinitions(d -> ownership.canRead(metas.get(d.getKey()))).stream().map(d -> toResponse(d.getKey(), d.getValue(), metas)).collect(Collectors.toList()).toArray(new TaskResponse[0]), HttpStatus.OK);
         } catch (DataProcessorException ex) {
             LOG.error(String.format("Error listing tasks."), ex);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -221,12 +358,15 @@ public class TaskController {
     public ResponseEntity<TaskResponse> getTask(@Parameter(description = "task id") @PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("GET /rest/harvester/tasks/%s", taskId));
+            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
 
             if (taskDefinition == null) {
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
             }
-            return new ResponseEntity<>(new TaskResponse(taskId, taskDefinition), HttpStatus.OK);
+            return new ResponseEntity<>(toResponse(taskId, taskDefinition, null), HttpStatus.OK);
         } catch (DataProcessorException ex) {
             LOG.error(formatForLog("Error getting task: %s", taskId), ex);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -251,6 +391,14 @@ public class TaskController {
     public ResponseEntity<ProcessResponse[]> getTaskProcesses(@Parameter(description = "task id") @PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("GET /rest/harvester/tasks/%s/processes", taskId));
+            // the task must exist and be readable (deleted/unknown tasks: Admin only when ownership is enforced)
+            if (ownership.isEnforced() && !ownership.isAdmin()) {
+                OwnershipService.Meta meta = ownership.readMeta(OwnershipService.Kind.TASK, taskId);
+                if (meta == null || !ownership.canRead(meta)) {
+                    return forbidden();
+                }
+            }
+
             ProcessResponse[] processes = engine.getProcessesService().selectProcesses(e
                     -> taskId.toString().equals(e.getValue().getTask().getRef())
                        && e.getValue().getStatus() == ProcessInstance.Status.working
@@ -282,6 +430,9 @@ public class TaskController {
     public ResponseEntity<String> export(@PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("GET /rest/harvester/tasks/%s", taskId));
+            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
             if (taskDefinition == null) {
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -324,6 +475,10 @@ public class TaskController {
     public ResponseEntity<List<EventResponse>> getTaskHistory(@PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("GET /rest/harvester/tasks/%s/history", taskId));
+            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
+
             List<History.Event> history = engine.getTasksService().getHistory(taskId);
             return new ResponseEntity<>(history.stream().map(e -> new EventResponse(e)).collect(Collectors.toList()), HttpStatus.OK);
         } catch (DataProcessorException ex) {
@@ -344,6 +499,10 @@ public class TaskController {
     public ResponseEntity<List<String>> getFailedDocuments(@PathVariable UUID eventId) {
         try {
             LOG.debug(formatForLog("GET /rest/harvester/tasks/failed/%s", eventId));
+            if (!ownership.allowsReadEvent(eventId)) {
+                return forbidden();
+            }
+
             List<String> failedDocuments = engine.getTasksService().getFailedDocuments(eventId);
             return new ResponseEntity<>(failedDocuments, HttpStatus.OK);
         } catch (DataProcessorException ex) {
@@ -367,6 +526,10 @@ public class TaskController {
     public ResponseEntity<Void> purgeHistory(@PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("DELETE /rest/harvester/tasks/%s/history", taskId));
+            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
+
             engine.getTasksService().purgeHistory(taskId);
             return new ResponseEntity<>(HttpStatus.OK);
         } catch (DataProcessorException ex) {
@@ -391,6 +554,10 @@ public class TaskController {
     public ResponseEntity<TaskResponse> deleteTask(@PathVariable UUID taskId) {
         try {
             LOG.debug(formatForLog("DELETE /rest/harvester/tasks/%s", taskId));
+            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
+
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
             if (taskDefinition != null) {
                 List<TriggerReference> triggers = engine.getTriggersService().listActivatedTriggers(taskId);
@@ -426,11 +593,22 @@ public class TaskController {
                     mediaType = "application/json",
                     schema = @Schema(implementation = TaskDefinition.class)
             )
-    ) @RequestBody TaskDefinition taskDefinition) {
+    ) @RequestBody TaskDefinition taskDefinition,
+            @RequestParam(value = "isPublic", required = false) Boolean isPublic) {
         try {
             LOG.debug(formatForLog("POST /rest/harvester/tasks <-- %s", taskDefinition));
+            if (!referencedBrokersReadable(taskDefinition)) {
+                return forbidden();
+            }
+            // a public task must not reference a private broker (its configuration would be exposed)
+            List<String> blocking = privateBrokersBlockingPublic(null, isPublic, taskDefinition);
+            if (!blocking.isEmpty()) {
+                return privateBrokersResponse(blocking);
+            }
             UUID id = engine.getTasksService().addTaskDefinition(taskDefinition);
-            return new ResponseEntity<>(new TaskResponse(id, taskDefinition), HttpStatus.OK);
+            // owner is always set by the server from the authenticated user
+            ownership.registerNew(OwnershipService.Kind.TASK, id, isPublic);
+            return new ResponseEntity<>(toResponse(id, taskDefinition, null), HttpStatus.OK);
         } catch (DataProcessorException ex) {
             LOG.error(formatForLog("Error adding task: %s", taskDefinition), ex);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -458,11 +636,34 @@ public class TaskController {
             content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = TaskDefinition.class)
-            )) @RequestBody TaskDefinition taskDefinition, @Parameter(description = "task id") @PathVariable UUID taskId) {
+            )) @RequestBody TaskDefinition taskDefinition, @Parameter(description = "task id") @PathVariable UUID taskId,
+            @RequestParam(value = "isPublic", required = false) Boolean isPublic) {
         try {
             LOG.debug(formatForLog("PUT /rest/harvester/tasks/%s <-- %s", taskId, taskDefinition));
+            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId)) {
+                LOG.warn(formatForLog("Rejected update of task %s: current user is not the owner", taskId));
+                return forbidden();
+            }
+            // only brokers newly added by this update must be readable; references already stored
+            // in the task are kept (e.g. a broker that became private after the task was created)
+            TaskDefinition current = engine.getTasksService().readTaskDefinition(taskId);
+            java.util.Set<String> existingRefs = collectBrokerRefs(current);
+            if (!referencedBrokersReadable(taskDefinition, existingRefs)) {
+                LOG.warn(formatForLog("Rejected update of task %s: it references a broker not readable by the current user", taskId));
+                return forbidden();
+            }
+            // effective visibility after the update (requested, or the current one when isPublic
+            // is omitted) must not expose the configuration of a private broker
+            List<String> blocking = privateBrokersBlockingPublic(taskId, isPublic, taskDefinition);
+            if (!blocking.isEmpty()) {
+                return privateBrokersResponse(blocking);
+            }
             TaskDefinition oldTaskDef = engine.getTasksService().updateTaskDefinition(taskId, taskDefinition);
-            return new ResponseEntity<>(oldTaskDef != null ? new TaskResponse(taskId, oldTaskDef) : null, HttpStatus.OK);
+            if (oldTaskDef != null && isPublic != null) {
+                // owner stays immutable; only visibility can be changed (owner/admin only, checked above)
+                ownership.setPublic(OwnershipService.Kind.TASK, taskId, isPublic);
+            }
+            return new ResponseEntity<>(oldTaskDef != null ? toResponse(taskId, oldTaskDef, null) : null, HttpStatus.OK);
         } catch (DataProcessorException ex) {
             LOG.error(formatForLog("Error updating task: %s <-- %s", taskId, taskDefinition), ex);
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -490,6 +691,11 @@ public class TaskController {
     public ResponseEntity<ProcessResponse> executeTask(@PathVariable UUID taskId, @RequestParam(required = false) Boolean ignoreRobots, @RequestParam(required = false) Boolean incremental) {
         try {
             LOG.debug(formatForLog("POST /rest/harvester/tasks/%s/execute", taskId));
+            // running is allowed on any readable task (own, public or admin); the stored
+            // definition is not modified (ignoreRobots/incremental apply to this run only)
+            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
             if (taskDefinition == null) {
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -512,6 +718,7 @@ public class TaskController {
             iteratorContext.setLastHarvest(incremental && lastEvent != null ? lastEvent.getStartTimestamp() : null);
 
             ProcessReference ref = engine.getExecutionService().execute(taskDefinition, iteratorContext);
+            ownership.registerProcessStarter(ref.getProcessId());
             ref.getProcess().addListener(new HistoryManagerAdaptor(taskId, ref, historyManager));
             ref.getProcess().init();
             ref.getProcess().begin();
@@ -554,7 +761,11 @@ public class TaskController {
             )) @RequestBody TaskDefinition taskDefinition) {
         try {
             LOG.debug(formatForLog("POST /rest/harvester/tasks/execute <-- %s", taskDefinition));
+            if (!referencedBrokersReadable(taskDefinition)) {
+                return forbidden();
+            }
             ProcessReference ref = engine.getExecutionService().execute(taskDefinition, new SimpleIteratorContext());
+            ownership.registerProcessStarter(ref.getProcessId());
             ref.getProcess().init();
             ref.getProcess().begin();
             return new ResponseEntity<>(new ProcessResponse(
@@ -597,6 +808,9 @@ public class TaskController {
             )) @RequestBody EntityDefinition triggerDefinition, @PathVariable UUID taskId, @RequestParam(required = false) Boolean ignoreRobots, @RequestParam(required = false) Boolean incremental) {
         try {
             LOG.debug(formatForLog("POST /rest/harvester/tasks/%s/schedule <-- %s", taskId, triggerDefinition));
+            if (!ownership.allowsModify(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
             if (taskDefinition == null) {
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -624,6 +838,7 @@ public class TaskController {
             iteratorContext.setLastHarvest(incremental && lastEvent != null ? lastEvent.getStartTimestamp() : null);
 
             TriggerReference trigRef = engine.getTriggersService().schedule(taskId, triggerInstanceDefinition, iteratorContext);
+            ownership.registerTriggerCreator(trigRef.getUuid());
             return new ResponseEntity<>(new TriggerResponse(trigRef.getUuid(), taskId, trigRef.getTriggerDefinition()), HttpStatus.OK);
         } catch (InvalidDefinitionException ex) {
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -642,6 +857,9 @@ public class TaskController {
     @RequestMapping(value = "/rest/harvester/tasks/{taskId}/triggers", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<TriggerResponse>> listTriggers(@PathVariable UUID taskId) {
         LOG.debug(formatForLog("GET /rest/harvester/tasks/%s/triggers", taskId));
+        if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
+            return forbidden();
+        }
         List<TriggerResponse> triggerResponses = engine.getTriggersService().listActivatedTriggers(taskId).stream()
                 .map(t -> new TriggerResponse(t.getUuid(), t.getTaskId(), t.getTriggerDefinition()))
                 .collect(Collectors.toList());
@@ -672,7 +890,12 @@ public class TaskController {
             )) @RequestBody TriggerDefinition trigDef) {
         try {
             LOG.debug(formatForLog("POST /rest/harvester/tasks/schedule <-- %s", trigDef));
+            if (!referencedBrokersReadable(trigDef.getTaskDefinition())) {
+                return forbidden();
+            }
             TriggerReference trigRef = engine.getTriggersService().schedule(null, trigDef, new SimpleIteratorContext());
+            // inline schedule has no stored task: persist the creator so they can list/deactivate it
+            ownership.registerTriggerCreator(trigRef.getUuid());
             return new ResponseEntity<>(new TriggerResponse(trigRef.getUuid(), null, trigRef.getTriggerDefinition()), HttpStatus.OK);
         } catch (InvalidDefinitionException ex) {
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -696,8 +919,12 @@ public class TaskController {
             try {
                 TaskDefinition taskDefinition = deserialize(inputStream, TaskDefinition.class);
                 LOG.debug(formatForLog("POST /rest/harvester/tasks/upload <-- %s", taskDefinition));
+                if (!referencedBrokersReadable(taskDefinition)) {
+                    return forbidden();
+                }
                 UUID id = engine.getTasksService().addTaskDefinition(taskDefinition);
-                return new ResponseEntity<>(new TaskResponse(id, taskDefinition), HttpStatus.OK);
+                ownership.registerNew(OwnershipService.Kind.TASK, id, null);
+                return new ResponseEntity<>(toResponse(id, taskDefinition, null), HttpStatus.OK);
             } catch (IOException | DataProcessorException ex) {
                 LOG.error(String.format("Error uploading task"), ex);
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
@@ -711,6 +938,9 @@ public class TaskController {
     @RequestMapping(value = "/rest/harvester/tasks/{taskId}/record", method = RequestMethod.POST)
     public ResponseEntity<byte[]> handleRecord(@PathVariable UUID taskId, @RequestParam(required = true) String id, @RequestParam(required = false) String userName, @RequestParam(required = false) String password) {
         try {
+            if (!ownership.allowsRead(OwnershipService.Kind.TASK, taskId)) {
+                return forbidden();
+            }
             TaskDefinition taskDefinition = engine.getTasksService().readTaskDefinition(taskId);
             if (taskDefinition == null) {
                 return new ResponseEntity<>(HttpStatus.BAD_REQUEST);

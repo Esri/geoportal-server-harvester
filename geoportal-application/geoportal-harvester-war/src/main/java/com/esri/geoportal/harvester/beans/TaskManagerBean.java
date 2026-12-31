@@ -55,9 +55,19 @@ public class TaskManagerBean implements TaskManager {
   public void init() {
     try (
             Connection connection = dataSource.getConnection();
-            PreparedStatement st = connection.prepareStatement("CREATE TABLE IF NOT EXISTS TASKS ( id varchar(38) PRIMARY KEY, taskDefinition varchar(8192) NOT NULL)");
+            PreparedStatement st = connection.prepareStatement("CREATE TABLE IF NOT EXISTS TASKS ( id varchar(38) PRIMARY KEY, taskDefinition varchar(8192) NOT NULL, ownerName varchar(256) NULL, isPublic boolean DEFAULT TRUE NOT NULL)");
         ) {
       st.execute();
+      // migrate legacy tables: legacy rows become public with no owner
+      for (String sql : new String[]{
+        "ALTER TABLE TASKS ADD COLUMN IF NOT EXISTS ownerName varchar(256) NULL",
+        "ALTER TABLE TASKS ADD COLUMN IF NOT EXISTS isPublic boolean DEFAULT TRUE NOT NULL",
+        "CREATE INDEX IF NOT EXISTS TASKS_OWNER_IDX ON TASKS(ownerName)",
+        "CREATE INDEX IF NOT EXISTS TASKS_PUBLIC_IDX ON TASKS(isPublic)"}) {
+        try (PreparedStatement mst = connection.prepareStatement(sql)) {
+          mst.execute();
+        }
+      }
       LOG.info("TaskManagerBean initialized.");
     } catch (SQLException ex) {
       LOG.info("Error initializing task database", ex);

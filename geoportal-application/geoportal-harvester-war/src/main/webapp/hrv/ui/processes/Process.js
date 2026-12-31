@@ -63,7 +63,10 @@ define(["dojo/_base/declare",
               domClass.remove(this.statusNode,"h-status-aborting");
               domClass.remove(this.statusNode,"h-status-completed");
               domClass.add(this.statusNode,"h-status-"+result.status);
-              domStyle.set(this.cancelNode,"display",result.status==="working"? "inline": "none");
+              if (result.canAbort !== undefined) {
+                this.data.canAbort = result.canAbort;
+              }
+              domStyle.set(this.cancelNode,"display",result.status==="working" && this.isAbortable()? "inline": "none");
               
               if (result.status==="working" || result.status==="aborting") {
                 if (result.statistics) {
@@ -100,7 +103,7 @@ define(["dojo/_base/declare",
             })
         );
         });
-        if (this.data.status==="working") {
+        if (this.data.status==="working" && this.isAbortable()) {
           domStyle.set(this.cancelNode,"display","inline");
         }
         if (this.data.status!=="completed") {
@@ -154,7 +157,15 @@ define(["dojo/_base/declare",
         }
       },
       
+      // processes are visible to users who can read the task (or started the process); only Admin, the task owner or the user who started the process can stop them
+      // NOTE: must not be named "canAbort": dijit mixes constructor params (incl. the
+      // boolean "canAbort" from REST) into the widget, which would overwrite the method
+      isAbortable: function() {
+        return this.data.canAbort !== false;
+      },
+      
       _onCancel: function(evt) {
+        if (!this.isAbortable()) return;
         ProcessesREST.abort(this.data.uuid).then(
             lang.hitch(this,this._onCanceled),
             lang.hitch(this,function(error){
